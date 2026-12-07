@@ -1,0 +1,25 @@
+# Publica la función de Supabase cada vez que cambia el backend en "main".
+# Requisitos (una sola vez), en Settings → Secrets and variables → Actions:
+#   Secret   SUPABASE_ACCESS_TOKEN  (supabase.com → Account → Access Tokens)
+#   Variable SUPABASE_PROJECT_REF   (el código del proyecto, ej. abcdxyz)
+name: Publicar backend
+
+on:
+  push:
+    branches: [main]
+    paths: ['supabase/functions/**', 'supabase/config.toml', '.github/workflows/supabase.yml']
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: ${{ vars.SUPABASE_PROJECT_REF != '' }}
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Publicar función regalin
+        run: supabase functions deploy regalin --project-ref "${{ vars.SUPABASE_PROJECT_REF }}" --no-verify-jwt

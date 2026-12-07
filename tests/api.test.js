@@ -1,0 +1,137 @@
+// Pruebas de punta a punta con el servidor local:  npm test
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const assert = require('assert');
+
+const ROOT = path.join(__dirname, '..');
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'regalin-'));
+const PORT = 3999;
+const B = 'http://127.0.0.1:' + PORT;
+
+async function call(body) {
+  const r = await fetch(B + '/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: r.status, body: await r.json() };
+}
+const act = (token, action, payload) => call({ op: 'do', token, action, payload });
+const upload = (token, data, pin) => call({ op: 'upload', token, data, pin });
+
+(async () => {
+  const srv = spawn('node', ['server.js'], { cwd: ROOT, env: Object.assign({}, process.env, { PORT, DATA_DIR: DATA }) });
+  srv.stderr.on('data', d => process.stderr.write(d));
+  await new Promise(r => srv.stdout.once('data', r));
+  let ok = 0; const t = (cond, msg) => { assert.ok(cond, msg); ok++; console.log('  ✓ ' + msg); };
+  try {
+    // Página y cabeceras
+    const page = await fetch(B + '/');
+    const html = await page.text();
+    t(page.status === 200 && html.includes('<main id="app">'), 'sirve la web');
+    t(/script-src 'self'/.test(html) && html.includes('no-referrer'), 'CSP y no-referrer en la página');
+    t((await (await fetch(B + '/config.js')).text()).includes("API_URL: '/api'"), 'config local apunta a /api');
+
+    // Crear
+    const c = await call({ op: 'create', event: { name: 'Oficina <b>2026</b>', date: '2026-12-19', budget: 60, organizer: 'Rodolfo', plays: true } });
+    t(c.status === 200 && c.body.adminToken && c.body.myToken, 'crear sorteo devuelve link de organizador y de participante');
+    const admin = c.body.adminToken;
+    for (const n of ['Ana', 'Luis', 'Carla']) await act(admin, 'addParticipant', { name: n });
+    let a = (await act(admin, 'admin')).body;
+    const dup = await act(admin, 'addParticipant', { name: 'ana' });
+    t(dup.status === 400, 'no permite nombres repetidos');
+    const join = await act(a.joinToken, 'join', { name: 'Diego', phone: '987654321' });
+    t(join.status === 200 && join.body.token, 'unirse con el link de invitación');
+    a = (await act(admin, 'admin')).body;
+    t(a.count === 5 && a.participants.length === 5, '5 participantes');
+    const id = n => a.participants.find(p => p.name === n).id;
+    const tok = n => a.participants.find(p => p.name === n).token;
+    await act(admin, 'addExclusion', { a: id('Luis'), b: id('Carla') });
+
+    // Participante no puede usar acciones de admin
+    t((await act(tok('Ana'), 'draw')).status === 403, 'un participante no puede sortear');
+    t((await act('abcdefgh.zzzzzzzzzzzzzzzzzzzz', 'me')).status === 404, 'link inventado da 404');
+
+    // PIN
+    t((await act(tok('Ana'), 'setPin', { newPin: '12a4' })).status === 400, 'rechaza PIN que no son 4 números');
+    await act(tok('Ana'), 'setPin', { newPin: '4321' });
+    t((await act(tok('Ana'), 'me')).body.needPin === true, 'con PIN, el link solo no basta');
+    t((await act(tok('Ana'), 'me', { pin: '4321' })).body.me.name === 'Ana', 'con PIN correcto entra');
+    for (let i = 0; i < 5; i++) await act(tok('Ana'), 'me', { pin: '0000' });
+    t((await act(tok('Ana'), 'me', { pin: '4321' })).status === 429, 'tras 5 intentos fallidos se bloquea');
+    await act(admin, 'resetPin', { id: id('Ana') });
+    t(!(await act(tok('Ana'), 'me')).body.needPin, 'el organizador puede borrar un PIN olvidado');
+
+    // Foto + deseo
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7)]);
+    const up = await upload(tok('Luis'), 'data:image/jpeg;base64,' + jpg.toString('base64'));
+    t(up.status === 200 && new RegExp('^' + a.id + '/[a-z0-9]{16}\\.jpg$').test(up.body.key), 'sube foto y devuelve su clave');
+    const img = await fetch(B + '/uploads/' + up.body.key);
+    t(img.status === 200 && img.headers.get('content-type') === 'image/jpeg', 'sirve la foto');
+    const fake = await upload(tok('Luis'), 'data:image/jpeg;base64,' + Buffer.from('<script>alert(1)</script>'.repeat(10)).toString('base64'));
+    t(fake.status === 400, 'rechaza archivos que no son imagen');
+    const w = await act(tok('Luis'), 'saveWish', { wish: { title: 'Audífonos', price: 50, link: 'https://tienda.pe/x', photo: up.body.key, top: true } });
+    t((await act(tok('Luis'), 'saveWish', { wish: { title: 'X', photo: 'zzzzzzzz/abcdefghijklmnop.jpg' } })).status === 400, 'rechaza fotos de otro sorteo');
+    t(w.status === 200 && w.body.me.wishes.length === 1, 'guarda deseo con foto');
+    t((await act(tok('Luis'), 'saveWish', { wish: { title: 'X', link: 'javascript:alert(1)' } })).status === 400, 'rechaza links que no son https');
+    t((await act(tok('Luis'), 'saveWish', { wish: { title: 'X', photo: 'https://evil.com/a.jpg' } })).status === 400, 'rechaza fotos externas');
+
+    // Sorteo
+    const d = await act(admin, 'draw');
+    t(d.status === 200 && d.body.drawn, 'sorteo hecho');
+    t(!('assign' in d.body) && !JSON.stringify(d.body).includes('giftee'), 'el organizador no recibe las parejas');
+    const row = JSON.parse(fs.readFileSync(path.join(DATA, 'events', a.id + '.json'), 'utf8'));
+    const doc = row.doc;
+    const ids = Object.keys(doc.assign);
+    t(ids.length === 5 && ids.every(k => doc.assign[k] !== k), 'nadie se saca a sí mismo');
+    let cur = ids[0], steps = 0; do { cur = doc.assign[cur]; steps++; } while (cur !== ids[0] && steps < 10);
+    t(steps === 5, 'forma un solo círculo de 5');
+    t(doc.assign[id('Luis')] !== id('Carla') && doc.assign[id('Carla')] !== id('Luis'), 'respeta la regla Luis ↔ Carla');
+
+    // Pregunta anónima
+    const giverOfLuis = ids.find(k => doc.assign[k] === id('Luis'));
+    const giverTok = a.participants.find(p => p.id === giverOfLuis).token;
+    const me = (await act(giverTok, 'me', { pin: '' })).body;
+    t(me.giftee.name === 'Luis' && me.giftee.wishes[0].title === 'Audífonos', 'quien regala ve la lista con foto de su amigo');
+    await act(giverTok, 'ask', { q: '¿Talla de polo?' });
+    const luis = (await act(tok('Luis'), 'me')).body;
+    t(luis.inbox.length === 1 && !('from' in luis.inbox[0]) && !JSON.stringify(luis).includes(giverOfLuis), 'Luis recibe la pregunta sin saber de quién');
+    await act(tok('Luis'), 'answer', { id: luis.inbox[0].id, a: 'L' });
+    t((await act(giverTok, 'me')).body.asked[0].a === 'L', 'la respuesta le llega a quien preguntó');
+    t((await act(tok('Ana'), 'answer', { id: luis.inbox[0].id, a: 'hack' })).status === 404, 'nadie más puede responder esa pregunta');
+
+    // Unirse tras sorteo
+    t((await act(a.joinToken, 'join', { name: 'Tarde' })).status === 400, 'no se puede unir después del sorteo');
+
+    // Muchas personas uniéndose a la vez: nadie se pierde (control de versiones)
+    const c2 = await call({ op: 'create', event: { name: 'Carrera' } });
+    const a2 = (await act(c2.body.adminToken, 'admin')).body;
+    const names = Array.from({ length: 25 }, (_, i) => 'Persona ' + i);
+    const res = await Promise.all(names.map(n => act(a2.joinToken, 'join', { name: n })));
+    const a2b = (await act(c2.body.adminToken, 'admin')).body;
+    t(res.every(r => r.status === 200) && a2b.count === 25, '25 personas se unen al mismo tiempo y no se pierde ninguna');
+    await act(res[0].body.token, 'setPin', { newPin: '2580' });
+    const saved = JSON.parse(fs.readFileSync(path.join(DATA, 'events', a2.id + '.json'), 'utf8')).doc.participants.find(p => p.pin);
+    t(/^[0-9a-f]{64}$/.test(saved.pin), 'el PIN se guarda como huella HMAC, nunca en claro');
+
+    // Algoritmo, muchas veces
+    const Core = require(ROOT + '/supabase/functions/_shared/core.js');
+    let bad = 0;
+    for (let i = 0; i < 3000; i++) {
+      const r = Core.createEvent({ name: 'x' }); const dd = r.doc;
+      for (let k = 0; k < 6; k++) Core.handle(dd, dd.adminSecret, 'addParticipant', { name: 'P' + k });
+      const P = dd.participants.map(p => p.id);
+      Core.handle(dd, dd.adminSecret, 'addExclusion', { a: P[0], b: P[1] });
+      Core.handle(dd, dd.adminSecret, 'addExclusion', { a: P[2], b: P[3] });
+      Core.handle(dd, dd.adminSecret, 'draw');
+      let c2 = P[0], n2 = 0; do { c2 = dd.assign[c2]; n2++; } while (c2 !== P[0] && n2 < 10);
+      if (n2 !== 6 || dd.assign[P[0]] === P[1] || dd.assign[P[1]] === P[0] || dd.assign[P[2]] === P[3] || dd.assign[P[3]] === P[2]) bad++;
+    }
+    t(bad === 0, '3000 sorteos con 2 parejas: todos válidos y en un solo círculo');
+    const imp = Core.createEvent({ name: 'y' }).doc;
+    ['A', 'B', 'C'].forEach(n => Core.handle(imp, imp.adminSecret, 'addParticipant', { name: n }));
+    Core.handle(imp, imp.adminSecret, 'addExclusion', { a: imp.participants[0].id, b: imp.participants[1].id });
+    let msg = ''; try { Core.handle(imp, imp.adminSecret, 'draw'); } catch (e) { msg = e.message; }
+    t(/no hay combinación posible/.test(msg), 'avisa cuando las reglas hacen imposible el sorteo');
+
+    console.log('\n' + ok + ' pruebas OK');
+  } finally { srv.kill(); }
+})().catch(e => { console.error('FALLÓ:', e.message); process.exit(1); });

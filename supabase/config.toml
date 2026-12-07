@@ -1,0 +1,7 @@
+# Configuración mínima para la CLI de Supabase.
+project_id = "regalin"
+
+# La función es pública a propósito: la web la llama sin cuenta de usuario.
+# Cada operación se valida adentro con el link secreto (token) y el PIN.
+[functions.regalin]
+verify_jwt = false

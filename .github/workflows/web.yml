@@ -1,0 +1,49 @@
+# Publica la web en GitHub Pages cada vez que se sube un cambio a "main".
+# Requisito (una sola vez): Settings → Pages → Source: "GitHub Actions".
+# Opcional: Settings → Secrets and variables → Actions → Variables → SUPABASE_URL
+#   (ej. https://abcdxyz.supabase.co). Si existe, config.js se genera solo.
+name: Publicar web
+
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', 'supabase/functions/_shared/**', '.github/workflows/web.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Armar la carpeta del sitio
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+        run: |
+          mkdir -p _site
+          cp web/* _site/
+          cp supabase/functions/_shared/core.js supabase/functions/_shared/api.js _site/
+          if [ -n "$SUPABASE_URL" ]; then
+            URL="${SUPABASE_URL%/}"
+            printf "window.REGALIN_CONFIG = {\n  API_URL: '%s/functions/v1/regalin',\n  PHOTO_BASE: '%s/storage/v1/object/public/regalin-fotos/'\n};\n" "$URL" "$URL" > _site/config.js
+          fi
+          touch _site/.nojekyll
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

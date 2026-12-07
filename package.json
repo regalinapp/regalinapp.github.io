@@ -1,0 +1,12 @@
+{
+  "name": "regalin",
+  "version": "0.2.0",
+  "description": "Plataforma de amigo secreto: sorteo con reglas, listas de deseos con fotos, preguntas anónimas y PIN personal. Web en GitHub Pages + backend en Supabase.",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tests/api.test.js",
+    "demo": "node build-demo.js"
+  }
+}
