@@ -22,7 +22,18 @@ Plataforma de amigo secreto con **web en GitHub Pages** y **backend en Supabase*
 
 ---
 
-## Puesta en marcha (una sola vez)
+## Estado actual
+
+- Web: https://rodolfoprimera.github.io/regalin/ (se publica sola con cada cambio en `main`).
+- Supabase: proyecto `regalin` (código `ermibieutsftvtlippfq`), con la tabla, el bucket y la función `regalin` ya creados.
+- La función tiene la verificación de JWT apagada (la valida por dentro) y el secreto `REGALIN_ALLOWED_ORIGIN=https://rodolfoprimera.github.io`.
+
+### Cómo actualizar la función de Supabase
+
+- **Opción rápida:** ejecuta `node build-function.js`, que genera `dist/regalin-function.ts`. En Supabase → Edge Functions → regalin → Code, pega ese archivo y dale a Deploy.
+- **Automática:** configura en GitHub el secreto `SUPABASE_ACCESS_TOKEN` y la variable `SUPABASE_PROJECT_REF=ermibieutsftvtlippfq`. Desde ahí, cada cambio en `supabase/functions/` se publica solo.
+
+## Puesta en marcha desde cero (si algún día creas otro proyecto)
 
 ### 1. Supabase
 
@@ -57,6 +68,7 @@ Solo necesitas Node.js 18 o más nuevo. No hay paquetes que instalar.
 node server.js      # abre http://localhost:3000
 npm test            # 35 pruebas de punta a punta
 node build-demo.js  # genera dist/demo.html (demo que funciona sola, sin servidor)
+node build-function.js  # genera dist/regalin-function.ts (función en un solo archivo)
 ```
 
 El servidor local usa la misma lógica que Supabase, pero guarda en la carpeta `data/`.

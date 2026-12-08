@@ -14,6 +14,7 @@ create table if not exists public.regalin_events (
 -- Solo la función "regalin" (que usa la clave de servicio) accede a la tabla.
 alter table public.regalin_events enable row level security;
 revoke all on table public.regalin_events from anon, authenticated;
+grant select, insert, update, delete on table public.regalin_events to service_role;
 
 create index if not exists regalin_events_updated_at_idx on public.regalin_events (updated_at);
 
