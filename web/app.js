@@ -83,8 +83,8 @@
   // Rutas con # (funcionan en cualquier hosting de páginas fijas, y el código secreto nunca viaja al servidor web)
   const ROUTES = { admin: 'organizar', me: 'p', join: 'unirse' };
 
-  function go(view, token) {
-    Object.assign(S, { view, token: token || null, data: null, tab: 'amigo', edit: null, photo: '', skipPin: false });
+  function go(view, token, fresh) {
+    Object.assign(S, { view, token: token || null, data: null, tab: 'amigo', edit: null, photo: '', skipPin: false, fresh: !!fresh });
     if (!DEMO) {
       const h = view === 'home' ? '' : '#/' + ROUTES[view] + '/' + token;
       if (location.hash !== h) history.pushState(null, '', h || location.pathname + location.search);
@@ -180,6 +180,30 @@
       ${d.message ? `<p class="msg">${esc(d.message)}</p>` : ''}</section>${sample}`;
   }
 
+  // ---------- Guardar mis links (WhatsApp, correo o copiar) ----------
+  function linksText(items) {
+    const lines = items.map(m => '• ' + m.name + (m.kind === 'admin' ? ' (organizo)' : ' (mi lista y mi amigo secreto)') + ':\n' + linkFor(m.kind, m.token));
+    return 'Mis accesos de Regalín. Guárdalos y no los compartas: son personales.\n\n' + lines.join('\n\n');
+  }
+  function saveBtns(items) {
+    const text = linksText(items);
+    const wa = 'https://wa.me/?text=' + encodeURIComponent(text);
+    const mail = 'mailto:?subject=' + encodeURIComponent('Mis sorteos de Regalín') + '&body=' + encodeURIComponent(text);
+    return `<div class="btns"><a class="btn green" href="${esc(wa)}" target="_blank" rel="noopener noreferrer" data-act="saved">Enviarme por WhatsApp</a>
+      <a class="btn ghost" href="${esc(mail)}" data-act="saved">Enviarme por correo</a>
+      <button class="btn ghost" data-act="copy" data-text="${esc(text)}">Copiar</button></div>`;
+  }
+  function saveBox(items, title, hint, strong) {
+    return `<section class="card savebox${strong ? ' strong' : ''}"><h2>${title}</h2><p class="hint">${hint}</p>${saveBtns(items)}</section>`;
+  }
+  const WA_HINT = 'En WhatsApp elige tu propio chat ("Tú") para que te quede guardado.';
+  function eventLinks(d, adminToken) {
+    const items = [];
+    if (adminToken) items.push({ kind: 'admin', token: adminToken, name: d.name });
+    mine().forEach(m => { if (m.kind === 'me' && m.token.indexOf(d.id + '.') === 0) items.push({ kind: 'me', token: m.token, name: d.name }); });
+    return items;
+  }
+
   const feat = (k, t, p) => `<div class="feat">${icon(k)}<b>${t}</b><p>${p}</p></div>`;
 
   function vHome() {
@@ -205,7 +229,8 @@
           <button class="btn big">Crear sorteo</button>
         </form>
         ${DEMO ? '<button class="btn ghost wide" data-act="seed">Probar con un grupo de ejemplo</button>' : ''}
-        ${list.length ? `<section class="card"><h2>Tus sorteos</h2><ul class="list">${list.map(m => `<li><button class="linkrow" data-act="open" data-kind="${m.kind}" data-token="${esc(m.token)}"><span>${esc(m.name)}</span><span class="chip">${m.kind === 'admin' ? 'Organizas' : 'Participas'}</span></button></li>`).join('')}</ul></section>` : ''}
+        ${list.length ? `<section class="card"><h2>Tus sorteos <span class="count">${list.length}</span></h2><ul class="list">${list.map(m => `<li><button class="linkrow" data-act="open" data-kind="${m.kind}" data-token="${esc(m.token)}"><span>${esc(m.name)}</span><span class="chip">${m.kind === 'admin' ? 'Organizas' : 'Participas'}</span></button></li>`).join('')}</ul>
+          <p class="hint" style="margin:12px 0 0">Esta lista vive solo en este celular. Envíate todos tus links para no perderlos si cambias de teléfono. ${WA_HINT}</p>${saveBtns(list)}</section>` : ''}
         <section class="feats">
           ${feat('camera', 'Deseos con fotos', 'Cada uno sube fotos de lo que quiere, con precio y link de la tienda.')}
           ${feat('chat', 'Preguntas anónimas', 'Pregúntale su talla a tu amigo secreto sin delatarte.')}
@@ -243,23 +268,27 @@
     const myTok = (mine().find(m => m.kind === 'me' && m.token.indexOf(d.id + '.') === 0) || {}).token;
     const joinUrl = linkFor('join', d.joinToken);
     const waJoin = 'https://wa.me/?text=' + encodeURIComponent(`Únete a nuestro amigo secreto "${d.name}" y arma tu lista de deseos aquí: ${joinUrl}`);
+    const save = items => S.fresh
+      ? saveBox(items, 'Guarda tu acceso de organizador', 'Con este link administras el sorteo. Si cambias de celular o borras el navegador, lo vas a necesitar. ' + WA_HINT, true) : '';
+    const saveEnd = items => S.fresh ? '' : saveBox(items, 'Tu acceso', 'Envíate tus links de este sorteo para no perderlos. ' + WA_HINT);
+    const myItems = eventLinks(d, S.token);
     const goMine = myTok ? `<button class="btn ghost wide" data-act="open" data-kind="me" data-token="${esc(myTok)}">Ir a mi lista y mi amigo secreto</button>` : '';
     const people = n ? `<ul class="people">${ps.map(p => personRow(d, p)).join('')}</ul>` : '<p class="empty">Aún no hay nadie. Comparte el link o agrégalos aquí.</p>';
 
     if (d.drawn) {
       const c = k => ps.filter(p => (k === 'w' ? p.wishes > 0 : p[k])).length;
-      return `<div class="wrap">${vTag(d, 'Organizas')}${goMine}
+      return `<div class="wrap">${vTag(d, 'Organizas')}${save(myItems)}${goMine}
         <section class="card"><h2>Sorteo hecho</h2>
           <p class="hint">Nadie puede ver las parejas, ni tú. Se hizo el ${esc(fmtTime(d.drawnAt))}</p>
           ${meter('Abrieron su regalo', c('seen'), n)}${meter('Ya compraron', c('bought'), n)}${meter('Armaron su lista', c('w'), n)}
         </section>
         <section class="card"><h2>Participantes <span class="count">${n}</span></h2><p class="hint">Si alguien perdió su link, reenvíaselo desde aquí.</p>${people}</section>
         <section class="card"><h2>¿Algo salió mal?</h2><p class="hint">Rehacer el sorteo borra las parejas y las preguntas. Las listas de deseos se quedan.</p>
-          <button class="btn ghost danger" data-act="reset">Rehacer sorteo</button></section></div>`;
+          <button class="btn ghost danger" data-act="reset">Rehacer sorteo</button></section>${saveEnd(myItems)}</div>`;
     }
 
     const opts = sel => ps.map((p, i) => `<option value="${esc(p.id)}"${i === sel ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
-    return `<div class="wrap">${vTag(d, 'Organizas')}${goMine}
+    return `<div class="wrap">${vTag(d, 'Organizas')}${save(myItems)}${goMine}
       <section class="card"><h2>Invita al grupo</h2>
         <p class="hint">Comparte este link en el grupo de WhatsApp. Cada uno se anota con su nombre y arma su lista.</p>
         <div class="copybox"><code>${esc(joinUrl)}</code></div>
@@ -277,7 +306,7 @@
       <section class="card"><h2>Sortear</h2>
         <p class="hint">${n < 3 ? `Faltan ${3 - n} ${3 - n > 1 ? 'personas' : 'persona'} para poder sortear.` : 'Cuando estén todos, sortea. Cada uno verá a quién le regala en su propio link.'}</p>
         <button class="btn big" data-act="draw"${n < 3 ? ' disabled' : ''}>Sortear ahora</button>
-      </section></div>`;
+      </section>${saveEnd(myItems)}</div>`;
   }
 
   function vJoin(d) {
@@ -326,9 +355,12 @@
         <p class="hint" style="margin:4px 0 0">Así nadie más, ni quien organiza, puede abrir tu link y ver a quién le regalas.</p>
         <div class="addrow"><input name="newPin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="4 números" aria-label="Nuevo PIN" required autocomplete="off"><button class="btn">Guardar PIN</button><button type="button" class="btn ghost" data-act="skipPin">Ahora no</button></div></form>` : '';
     const body = S.tab === 'amigo' ? tabAmigo(d) : S.tab === 'lista' ? tabLista(d) : tabChat(d);
-    return `<div class="wrap">${vTag(d, 'Hola, ' + me.name)}${pinOffer}
+    const items = [{ kind: 'me', token: S.token, name: d.name }];
+    const saveTop = S.fresh ? saveBox(items, 'Guarda tu link personal', 'Es tu única llave para entrar a este sorteo. ' + WA_HINT, true) : '';
+    const saveEnd = S.fresh ? '' : saveBox(items, 'Tu acceso', 'Envíate tu link para entrar desde otro celular. ' + WA_HINT);
+    return `<div class="wrap">${vTag(d, 'Hola, ' + me.name)}${saveTop}${pinOffer}
       <nav class="tabs" role="tablist">${tab('amigo', 'Mi amigo secreto')}${tab('lista', 'Mi lista')}${tab('chat', 'Mensajes', pending)}</nav>
-      ${body}</div>`;
+      ${body}${saveEnd}</div>`;
   }
 
   function tabAmigo(d) {
@@ -442,7 +474,7 @@
       o.querySelector('button').onclick = () => o.remove();
       document.body.appendChild(o); inp.focus(); inp.select();
     };
-    try { navigator.clipboard.writeText(text).then(() => toast('Link copiado'), fallback); } catch (e) { fallback(); }
+    try { navigator.clipboard.writeText(text).then(() => toast('Copiado'), fallback); } catch (e) { fallback(); }
   }
 
   // ---------- Modo demo ----------
@@ -514,7 +546,8 @@
       case 'home': go('home'); break;
       case 'open': go(b.dataset.kind, b.dataset.token); break;
       case 'seed': seedDemo(); break;
-      case 'copy': copy(b.dataset.text); break;
+      case 'copy': copy(b.dataset.text); if (b.closest('.savebox.strong')) { S.fresh = false; setTimeout(render, 900); } break;
+      case 'saved': if (S.fresh) { S.fresh = false; setTimeout(render, 900); } break;
       case 'tab': S.tab = b.dataset.tab; S.edit = null; S.photo = ''; render(); break;
       case 'skipPin': S.skipPin = true; render(); break;
       case 'rmP':
@@ -567,8 +600,8 @@
         const r = await API.create({ name: v.name, date: v.date, budget: v.budget, message: v.message, organizer: v.organizer, plays: !!v.plays });
         if (r.myToken) remember(r.myToken, 'me', v.name);
         remember(r.adminToken, 'admin', v.name);
-        toast('Sorteo creado. Ahora invita al grupo.');
-        go('admin', r.adminToken);
+        toast('Sorteo creado. Guarda tu link y luego invita al grupo.');
+        go('admin', r.adminToken, true);
         break;
       }
       case 'addP': S.data = await API.do(S.token, 'addParticipant', { name: v.name, phone: v.phone }); S.focus = 'a-name'; render(); break;
@@ -576,8 +609,8 @@
       case 'join': {
         const r = await API.do(S.token, 'join', { name: v.name, phone: v.phone });
         remember(r.token, 'me', S.data.name);
-        go('me', r.token);
-        toast('¡Listo! Guarda este link: es tu acceso personal.');
+        go('me', r.token, true);
+        toast('¡Listo! Ya estás en el sorteo.');
         break;
       }
       case 'pin': {

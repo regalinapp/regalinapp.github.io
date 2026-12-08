@@ -19,6 +19,7 @@ Plataforma de amigo secreto con **web en GitHub Pages** y **backend en Supabase*
 - **PIN personal de 4 números:** ni quien organiza puede espiar. Tras 5 intentos fallidos se bloquea 15 minutos.
 - **Lista de deseos con fotos:** hasta 6 deseos con foto, precio, link de la tienda y "lo que más quiero". También tallas, colores, gustos y lo que mejor no regalar.
 - **Revelación animada, preguntas anónimas y panel de avance** para el organizador, sin que vea las parejas.
+- **Varios sorteos a la vez** (PonteFit, familia, oficina…) y **"Enviarme mis links"** por WhatsApp, correo o copiar, para no perder el acceso al cambiar de celular.
 
 ---
 
