@@ -25,9 +25,9 @@ Plataforma de amigo secreto con **web en GitHub Pages** y **backend en Supabase*
 
 ## Estado actual
 
-- Web: https://rodolfoprimera.github.io/regalin/ (se publica sola con cada cambio en `main`).
+- Web: https://regalinapp.github.io/ (organización de GitHub `regalinapp`, repositorio `regalinapp.github.io`; se publica sola con cada cambio en `main`).
 - Supabase: proyecto `regalin` (código `ermibieutsftvtlippfq`), con la tabla, el bucket y la función `regalin` ya creados.
-- La función tiene la verificación de JWT apagada (la valida por dentro) y el secreto `REGALIN_ALLOWED_ORIGIN=https://rodolfoprimera.github.io`.
+- La función tiene la verificación de JWT apagada (la valida por dentro) y el secreto `REGALIN_ALLOWED_ORIGIN=https://regalinapp.github.io`.
 
 ### Cómo actualizar la función de Supabase
 
