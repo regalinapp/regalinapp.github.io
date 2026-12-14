@@ -144,7 +144,8 @@
       joinToken: doc.id + '.' + doc.joinCode,
       participants: doc.participants.map(function (p) {
         return { id: p.id, name: p.name, phone: p.phone, token: doc.id + '.' + p.secret, organizer: !!p.organizer,
-          wishes: p.wishes.length, hasPin: !!p.pin, seen: p.seen, bought: p.bought };
+          wishes: p.wishes.length, hasPin: !!p.pin, seen: p.seen, bought: p.bought,
+          claimedAt: p.claimedAt || null, reported: p.reported || null };
       }),
       exclusions: doc.exclusions.slice()
     });
@@ -218,7 +219,27 @@
       case 'resetPin': {
         // Si alguien olvidó su PIN. La persona lo notará porque su link ya no lo pide.
         const p = byId(doc, d.id) || fail('Persona no encontrada', 404);
-        p.pin = null; p.fails = 0; p.lockUntil = 0;
+        p.pin = null; p.fails = 0; p.lockUntil = 0; p.claimedAt = null; p.reported = null;
+        break;
+      }
+      case 'reassign': {
+        // Cambiarle el resultado a una persona (por si alguien más vio el suyo):
+        // intercambia su amigo secreto con el de alguien que todavía no abrió el suyo.
+        if (!doc.drawnAt) fail('Aún no hay sorteo');
+        const p = byId(doc, d.id) || fail('Persona no encontrada', 404);
+        const bad = new Set();
+        doc.exclusions.forEach(function (x) { bad.add(x[0] + '|' + x[1]); bad.add(x[1] + '|' + x[0]); });
+        const a = doc.assign[p.id];
+        const options = doc.participants.filter(function (q) {
+          const b = doc.assign[q.id];
+          return q.id !== p.id && !q.seen && b !== p.id && a !== q.id && !bad.has(p.id + '|' + b) && !bad.has(q.id + '|' + a);
+        });
+        if (!options.length) fail('No hay nadie que aún no haya abierto su resultado para hacer el intercambio.');
+        const q = options[rand(options.length)];
+        doc.assign[p.id] = doc.assign[q.id];
+        doc.assign[q.id] = a;
+        p.seen = false; p.seenAt = null; p.bought = false; p.reported = null;
+        doc.messages = doc.messages.filter(function (m) { return m.from !== p.id && m.from !== q.id; });
         break;
       }
       case 'draw': if (doc.drawnAt) fail('El sorteo ya se hizo'); draw(doc); break;
@@ -228,8 +249,33 @@
     return { result: adminView(doc), changed: true };
   }
 
+  // Link de grupo del sorteo directo: cada uno elige su nombre y lo protege con un PIN.
+  function groupPeople(doc) {
+    return doc.participants.map(function (p) { return { id: p.id, name: p.name, claimed: !!p.pin || !!p.seen, linked: !p.pin && !!p.seen }; });
+  }
   function asGuest(doc, action, d) {
-    if (action === 'joinInfo') return { result: info(doc), changed: false };
+    if (action === 'joinInfo') {
+      const r = info(doc);
+      if (doc.mode === 'direct') r.people = groupPeople(doc);
+      return { result: r, changed: false };
+    }
+    if (action === 'groupClaim' || action === 'groupUnlock' || action === 'groupReport') {
+      if (doc.mode !== 'direct') fail('Acción no permitida', 403);
+      const p = byId(doc, d.pid) || fail('Ese nombre ya no está en la lista', 404);
+      if (action === 'groupClaim') {
+        if (p.pin) fail('Este nombre ya tiene PIN. Ingrésalo para entrar.', 409);
+        if (p.seen) fail('Este nombre ya entró con su link personal. Si eres tú, usa ese link.', 409);
+        p.pin = newPin(d); p.claimedAt = Date.now();
+        return { result: { token: doc.id + '.' + p.secret }, changed: true };
+      }
+      if (action === 'groupUnlock') {
+        if (!p.pin) fail('Este nombre todavía no tiene PIN.', 409);
+        if (!pinGate(doc, p, d.pinHash)) return { result: { wrong: true }, changed: true };
+        return { result: { token: doc.id + '.' + p.secret }, changed: true };
+      }
+      if (!p.reported) p.reported = Date.now();
+      return { result: { ok: true }, changed: true };
+    }
     if (action === 'join') {
       if (doc.mode === 'direct') fail('Este sorteo no tiene inscripciones: pide tu link personal a quien organiza.');
       const p = addPerson(doc, d.name, d.phone);

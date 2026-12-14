@@ -124,6 +124,27 @@
         return { key };
       }
 
+      // Link de grupo: el PIN se ata al link personal de esa persona (igual que en "do"),
+      // así funciona igual entre al sorteo por el link de grupo o por su link personal.
+      if (op === 'group') {
+        const action = { claim: 'groupClaim', unlock: 'groupUnlock', report: 'groupReport' }[body.action];
+        if (!action) throw err(404, 'Operación no encontrada');
+        if (limit('group:' + ip, 200, 10 * 60000)) throw err(429, 'Demasiados intentos. Espera unos minutos.');
+        const row = await store.get(id);
+        if (!row) throw err(404, 'Este sorteo no existe');
+        if (sec !== row.doc.joinCode) throw err(404, 'Link no válido');
+        const p = (row.doc.participants || []).find(function (x) { return x.id === body.pid; });
+        if (!p) throw err(404, 'Ese nombre ya no está en la lista');
+        const ptoken = id + '.' + p.secret;
+        const payload = { pid: p.id };
+        if (action === 'groupClaim') {
+          if (!/^\d{4}$/.test(String(body.pin || ''))) throw err(400, 'El PIN son 4 números');
+          payload.newPinHash = await hmacHex(secret, ptoken + ':' + body.pin);
+        }
+        if (action === 'groupUnlock') payload.pinHash = /^\d{4}$/.test(String(body.pin || '')) ? await hmacHex(secret, ptoken + ':' + body.pin) : 'x';
+        return mutate(id, function (doc) { return Core.handle(doc, sec, action, payload); });
+      }
+
       throw err(404, 'Operación no encontrada');
     }
 

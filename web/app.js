@@ -45,7 +45,8 @@
     return {
       create: ev => post({ op: 'create', event: ev }),
       do: (token, action, payload) => post({ op: 'do', token, action, payload: payload || {} }),
-      upload: (token, pin, data) => post({ op: 'upload', token, pin, data }).then(r => r.key)
+      upload: (token, pin, data) => post({ op: 'upload', token, pin, data }).then(r => r.key),
+      group: (token, action, pid, pin) => post({ op: 'group', token, action, pid, pin })
     };
   }
 
@@ -74,17 +75,18 @@
       put(doc) { load()[doc.id] = { doc: copy(doc), version: 1 }; save(); },
       create: ev => call({ op: 'create', event: ev }),
       do: (token, action, payload) => call({ op: 'do', token, action, payload: payload || {} }),
-      async upload(token, pin, data) { await call({ op: 'do', token, action: 'canUpload', payload: { pin } }); return data; }
+      async upload(token, pin, data) { await call({ op: 'do', token, action: 'canUpload', payload: { pin } }); return data; },
+      group: (token, action, pid, pin) => call({ op: 'group', token, action, pid, pin })
     };
   }
 
   // ---------- Estado y navegación ----------
-  const S = { view: 'home', token: null, data: null, tab: 'amigo', busy: false, edit: null, photo: '', skipPin: false, opening: false, justSeen: false, focus: null, lastEv: null };
+  const S = { view: 'home', token: null, data: null, tab: 'amigo', busy: false, edit: null, photo: '', skipPin: false, opening: false, justSeen: false, focus: null, lastEv: null, pick: null, reported: false };
   // Rutas con # (funcionan en cualquier hosting de páginas fijas, y el código secreto nunca viaja al servidor web)
   const ROUTES = { admin: 'organizar', me: 'p', join: 'unirse' };
 
   function go(view, token, fresh) {
-    Object.assign(S, { view, token: token || null, data: null, tab: 'amigo', edit: null, photo: '', skipPin: false, fresh: !!fresh });
+    Object.assign(S, { view, token: token || null, data: null, tab: 'amigo', edit: null, photo: '', skipPin: false, fresh: !!fresh, pick: null, reported: false });
     if (!DEMO) {
       const h = view === 'home' ? '' : '#/' + ROUTES[view] + '/' + token;
       if (location.hash !== h) history.pushState(null, '', h || location.pathname + location.search);
@@ -346,26 +348,82 @@
       const wa = 'https://wa.me/?text=' + encodeURIComponent(msg);
       const isSent = sent.has(p.id);
       return `<li class="person"><div><b>${esc(p.name)}</b>
-          <div class="chips">${chip(isSent, isSent ? 'Enviado' : 'Sin enviar')}${chip(p.seen, p.seen ? 'Ya lo vio' : 'Aún no lo abre')}${p.bought ? chip(true, 'Ya compró') : ''}</div></div>
+          <div class="chips">${p.reported ? '<span class="chip warn">Avisó que alguien usó su nombre</span>' : ''}${p.hasPin ? chip(true, 'Con PIN') : ''}${chip(p.seen, p.seen ? 'Ya lo vio' : 'Aún no lo abre')}${isSent ? chip(true, 'Link enviado') : ''}${p.bought ? chip(true, 'Ya compró') : ''}</div></div>
         <div class="pacts">
           ${DEMO ? `<button class="mini" data-act="open" data-kind="me" data-token="${esc(p.token)}">Ver su pantalla</button>` : ''}
-          <a class="mini wa" href="${esc(wa)}" target="_blank" rel="noopener noreferrer" data-act="sent" data-id="${esc(p.id)}">WhatsApp</a>
+          <a class="mini" href="${esc(wa)}" target="_blank" rel="noopener noreferrer" data-act="sent" data-id="${esc(p.id)}">Link personal</a>
           <button class="mini" data-act="copyOne" data-id="${esc(p.id)}" data-text="${esc(msg)}">Copiar mensaje</button>
+          ${p.hasPin ? `<button class="mini" data-act="resetPin" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Borrar PIN</button>` : ''}
+          <button class="mini${p.reported ? ' danger' : ''}" data-act="reassign" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Cambiarle el resultado</button>
         </div></li>`;
     }).join('');
+    const groupUrl = linkFor('join', d.joinToken);
+    const waGroup = 'https://wa.me/?text=' + encodeURIComponent(`🎁 Amigo secreto "${d.name}"${d.budget ? ' (regalo de hasta S/ ' + d.budget + ')' : ''}. Entra aquí, toca tu nombre y crea tu PIN de 4 números para ver a quién le regalas: ${groupUrl}`);
+    const pinN = ps.filter(p => p.hasPin).length, reports = ps.filter(p => p.reported);
     return `<div class="wrap">${vTag(d, 'Organizas un sorteo directo')}${saveTop}
-      <section class="card"><h2>Envía a cada uno su link <span class="count">${n}</span></h2>
-        <p class="hint">El sorteo ya está hecho. Toca <b>WhatsApp</b> en cada nombre y elige a esa persona. Cada link es personal y solo muestra a quién le regala esa persona; tú no ves las parejas.</p>
-        ${meter('Links enviados', sentN, n)}${meter('Ya vieron a quién le regalan', seenN, n)}${boughtN ? meter('Ya compraron', boughtN, n) : ''}
+      ${reports.length ? `<section class="card alert"><h2>${reports.length === 1 ? '1 persona avisó' : reports.length + ' personas avisaron'} que alguien usó su nombre</h2>
+        <p class="hint">${reports.map(p => esc(p.name)).join(', ')}. Toca <b>Borrar PIN</b> para que cree el suyo, y <b>Cambiarle el resultado</b> para que lo que vio el otro ya no sirva.</p></section>` : ''}
+      <section class="card"><h2>Link para el grupo</h2>
+        <p class="hint">Mándalo al grupo de WhatsApp. Cada uno toca su nombre y crea un PIN de 4 números, así nadie más puede ver su resultado. Si alguien toca un nombre ajeno, el dueño lo encontrará bloqueado y te avisará desde ahí mismo.</p>
+        <div class="copybox"><code>${esc(groupUrl)}</code></div>
+        <div class="btns"><button class="btn" data-act="copy" data-text="${esc(groupUrl)}">Copiar link</button><a class="btn green" href="${esc(waGroup)}" target="_blank" rel="noopener noreferrer">Enviar al grupo por WhatsApp</a>${DEMO ? `<button class="btn ghost" data-act="open" data-kind="join" data-token="${esc(d.joinToken)}">Ver cómo se ve</button>` : ''}</div>
+      </section>
+      <section class="card"><h2>Participantes <span class="count">${n}</span></h2>
+        <p class="hint">El sorteo ya está hecho y tú no ves las parejas. Si alguien no puede usar el link del grupo, envíale su <b>link personal</b>.</p>
+        ${meter('Eligieron su nombre y crearon PIN', pinN, n)}${meter('Ya vieron a quién le regalan', seenN, n)}${boughtN ? meter('Ya compraron', boughtN, n) : ''}
         <ul class="people">${rows}</ul>
-        <p class="hint" style="margin:10px 0 0">"Enviado" se marca solo en este celular cuando tocas WhatsApp o copias el mensaje.</p>
       </section>
       <section class="card"><h2>¿Falta alguien o hay un error?</h2>
         <p class="hint">Para agregar o quitar personas hay que volver a sortear. Los links ya enviados siguen sirviendo, pero a cada uno le puede tocar otra persona, así que avisa al grupo.</p>
         <button class="btn ghost danger" data-act="reset">Corregir la lista y volver a sortear</button></section>${saveEnd}</div>`;
   }
 
+  function vGroup(d) {
+    const people = d.people || [];
+    const here = mine().find(m => m.kind === 'me' && m.token.indexOf(d.id + '.') === 0);
+    const tag = vTag(d, 'Amigo secreto');
+    if (!d.drawn) return `<div class="wrap">${tag}<section class="card center"><div class="pic-s">${giftSVG('')}</div><h2 style="justify-content:center">El sorteo se está corrigiendo</h2><p class="hint">Quien organiza está ajustando la lista. Vuelve a abrir este link en un rato.</p></section></div>`;
+    const p = S.pick ? people.find(x => x.id === S.pick) : null;
+    if (!p) {
+      return `<div class="wrap">${tag}
+        ${here ? `<section class="card pinoffer"><b>Ya entraste desde este celular.</b><div class="btns"><button class="btn" data-act="open" data-kind="me" data-token="${esc(here.token)}">Ver mi amigo secreto</button></div></section>` : ''}
+        <section class="card"><h2>¿Quién eres?</h2>
+          <p class="hint">Toca tu nombre. La primera vez creas un PIN de 4 números para que nadie más pueda ver a quién le regalas.</p>
+          ${people.length > 8 ? '<input id="g-search" type="search" placeholder="Busca tu nombre" aria-label="Busca tu nombre" autocomplete="off" style="margin-top:6px">' : ''}
+          <ul class="names">${people.map(x => `<li data-n="${esc(x.name.toLowerCase())}"><button class="namebtn" data-act="pick" data-id="${esc(x.id)}"><span>${esc(x.name)}</span>${x.claimed ? '<span class="chip">Con PIN</span>' : ''}</button></li>`).join('')}</ul>
+        </section></div>`;
+    }
+    const back = `<button type="button" class="btn ghost" data-act="unpick">No soy ${esc(p.name)}</button>`;
+    if (S.reported) {
+      return `<div class="wrap">${tag}<section class="card center"><h2 style="justify-content:center">Le avisamos a quien organiza</h2>
+        <p class="hint">Va a borrar ese PIN y cambiarte el resultado para que lo que vio la otra persona ya no sirva. Cuando te avise, vuelve a este link, toca tu nombre y crea tu PIN.</p>
+        <div class="btns" style="justify-content:center"><button class="btn ghost" data-act="unpick">Volver a la lista</button></div></section></div>`;
+    }
+    if (p.linked) {
+      return `<div class="wrap">${tag}<section class="card"><h2>Hola, ${esc(p.name)}</h2>
+        <p class="hint">Este nombre ya abrió su resultado con el link personal que mandó quien organiza. Si fuiste tú, sigue usando ese link.</p>
+        <div class="btns">${back}</div></section>
+        <section class="card"><h2>¿Tú no lo abriste?</h2><p class="hint">Avísale a quien organiza con este botón y lo arregla.</p>
+        <button class="btn ghost danger" data-act="report">Yo no lo abrí</button></section></div>`;
+    }
+    if (!p.claimed) {
+      return `<div class="wrap">${tag}<form class="card" data-form="gClaim"><h2>Hola, ${esc(p.name)}</h2>
+        <p class="hint">Crea un PIN de 4 números. Lo vas a necesitar si vuelves a entrar. No se lo digas a nadie.</p>
+        <div class="row2"><div><label for="g-pin">Tu PIN</label><input id="g-pin" name="pin" class="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required style="margin:0"></div>
+        <div><label for="g-pin2">Repítelo</label><input id="g-pin2" name="pin2" class="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required style="margin:0"></div></div>
+        <p class="hint" style="margin-top:12px">Si no eres ${esc(p.name)}, vuelve atrás: su nombre quedaría bloqueado y se va a notar.</p>
+        <div class="btns"><button class="btn">Crear PIN y ver mi amigo secreto</button>${back}</div></form></div>`;
+    }
+    return `<div class="wrap">${tag}<form class="card" data-form="gUnlock"><h2>Hola, ${esc(p.name)}</h2>
+        <p class="hint">Este nombre ya tiene PIN. Escríbelo para entrar.</p>
+        <input id="g-pin" name="pin" class="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required aria-label="PIN">
+        <div class="btns" style="justify-content:center"><button class="btn">Entrar</button>${back}</div></form>
+      <section class="card"><h2>¿Tú no creaste este PIN?</h2><p class="hint">Entonces alguien tocó tu nombre antes que tú. Avísale a quien organiza con este botón y lo arregla.</p>
+        <button class="btn ghost danger" data-act="report">Yo no creé este PIN</button></section></div>`;
+  }
+
   function vJoin(d) {
+    if (d.mode === 'direct') return vGroup(d);
     if (d.drawn) return `<div class="wrap">${vTag(d, 'Te invitaron')}<section class="card"><h2>El sorteo ya se hizo</h2><p class="hint">Pídele a quien organiza que te agregue y rehaga el sorteo.</p></section></div>`;
     return `<div class="wrap">${vTag(d, 'Te invitaron')}
       <form class="card" data-form="join"><h2>Anótate</h2>
@@ -629,6 +687,16 @@
       case 'rmP':
         if (await confirmBox('¿Quitar a ' + b.dataset.name + ' del sorteo?', 'Quitar')) { S.data = await API.do(S.token, 'removeParticipant', { id: b.dataset.id }); render(); }
         break;
+      case 'pick': S.pick = b.dataset.id; S.reported = false; S.focus = 'g-pin'; render(); window.scrollTo(0, 0); break;
+      case 'unpick': S.pick = null; S.reported = false; render(); break;
+      case 'report':
+        await API.group(S.token, 'report', S.pick); S.reported = true; render();
+        break;
+      case 'reassign':
+        if (await confirmBox('¿Cambiarle el resultado a ' + b.dataset.name + '? Se intercambia con alguien que todavía no abrió el suyo, así lo que haya visto otra persona deja de ser cierto. ' + b.dataset.name + ' tendrá que volver a abrir su regalo.', 'Cambiar resultado')) {
+          S.data = await API.do(S.token, 'reassign', { id: b.dataset.id }); toast('Listo. Avísale a ' + b.dataset.name + ' que vuelva a abrir su regalo.'); render();
+        }
+        break;
       case 'resetPin':
         if (await confirmBox('¿Borrar el PIN de ' + b.dataset.name + '? Hazlo solo si te lo pidió porque lo olvidó.', 'Borrar PIN')) { S.data = await API.do(S.token, 'resetPin', { id: b.dataset.id }); toast('PIN borrado. Que cree uno nuevo al entrar.'); render(); }
         break;
@@ -681,11 +749,21 @@
           : { name: v.name, date: v.date, budget: v.budget, message: v.message, organizer: v.organizer, plays: !!v.plays });
         if (r.myToken) remember(r.myToken, 'me', v.name);
         remember(r.adminToken, 'admin', v.name);
-        toast(direct ? '¡Sorteo hecho! Guarda tu link y luego envía a cada uno el suyo.' : 'Sorteo creado. Guarda tu link y luego invita al grupo.');
+        toast(direct ? '¡Sorteo hecho! Guarda tu link y luego manda el link del grupo.' : 'Sorteo creado. Guarda tu link y luego invita al grupo.');
         go('admin', r.adminToken, true);
         break;
       }
       case 'addP': S.data = await API.do(S.token, 'addParticipant', { name: v.name, phone: v.phone }); S.focus = 'a-name'; render(); break;
+      case 'gClaim':
+      case 'gUnlock': {
+        if (kind === 'gClaim' && v.pin !== v.pin2) throw new Error('Los dos PIN no coinciden');
+        const r = await API.group(S.token, kind === 'gClaim' ? 'claim' : 'unlock', S.pick, v.pin);
+        if (r.wrong) { S.focus = 'g-pin'; render(); throw new Error('PIN incorrecto. Tras 5 intentos se bloquea 15 minutos.'); }
+        setPinFor(r.token, v.pin);
+        remember(r.token, 'me', S.data.name);
+        go('me', r.token, true);
+        break;
+      }
       case 'addMany': S.data = await API.do(S.token, 'addParticipants', { names: v.names }); S.focus = 'a-names'; render(); break;
       case 'addX': S.data = await API.do(S.token, 'addExclusion', { a: v.a, b: v.b }); render(); break;
       case 'join': {
@@ -737,6 +815,11 @@
     if (names) names.required = direct;
   }
   app.addEventListener('input', e => {
+    if (e.target.id === 'g-search') {
+      const q = e.target.value.trim().toLowerCase();
+      app.querySelectorAll('.names li').forEach(li => { li.hidden = !!q && li.dataset.n.indexOf(q) < 0; });
+      return;
+    }
     if (e.target.id !== 'c-names') return;
     const n = Core.parseNames ? Core.parseNames(e.target.value).length : 0;
     const c = document.getElementById('c-count');

@@ -189,6 +189,13 @@ textarea{resize:vertical}
 .seg input:focus-visible+span{outline:3px solid var(--gold);outline-offset:1px}
 form[data-mode=full] .only-direct,form[data-mode=direct] .only-full{display:none}
 .mini.wa{background:#128c4a;color:#fff}
+.names{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.names li[hidden]{display:none}
+.namebtn{width:100%;min-height:52px;display:flex;justify-content:space-between;align-items:center;gap:6px;text-align:left;border:1.5px solid var(--line);border-radius:14px;background:var(--card);padding:10px 12px;font-weight:700;font-size:16px;cursor:pointer}
+.namebtn:hover{border-color:var(--red)}
+.namebtn .chip{font-size:12px;padding:2px 8px;flex:none}
+.chip.warn{background:color-mix(in srgb,var(--red) 16%,var(--card));color:var(--red)}
+.card.alert{border:2px solid var(--red)}
 .savebox.strong{border:2px solid var(--gold);background:color-mix(in srgb,var(--gold) 9%,var(--card))}
 .savebox .btns{margin-top:4px}
 .pinoffer .addrow{margin:10px 0 0}

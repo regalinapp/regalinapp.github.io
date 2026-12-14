@@ -133,6 +133,47 @@ const upload = (token, data, pin) => call({ op: 'upload', token, data, pin });
     t((await act(dc.body.adminToken, 'draw')).body.drawn && !!(await act(da.participants[0].token, 'me')).body.giftee, 'vuelve a sortear y los links ya enviados siguen sirviendo');
     t((await call({ op: 'create', event: { name: 'x', mode: 'direct', names: 'Ana\nBeto' } })).status === 400, 'el sorteo directo pide al menos 3 nombres');
 
+    // Link de grupo: cada uno elige su nombre y crea su PIN
+    const gc = await call({ op: 'create', event: { name: 'Grupo', mode: 'direct', names: 'Ana\nBeto\nCaro\nDani\nEli' } });
+    const gAdmin = gc.body.adminToken;
+    let ga = (await act(gAdmin, 'admin')).body;
+    const gJoin = ga.joinToken;
+    const gi = (await act(gJoin, 'joinInfo')).body;
+    const gTxt = JSON.stringify(gi);
+    t(gi.people.length === 5 && !gTxt.includes('secret') && !gTxt.includes('giftee') && gi.people.every(x => !x.claimed), 'link de grupo: muestra solo los nombres, sin links ni resultados');
+    const [gA, gB, gC] = gi.people.map(x => x.id);
+    const grp = (action, pid, pin) => call({ op: 'group', token: gJoin, action, pid, pin });
+    const cA = await grp('claim', gA, '1234');
+    t(cA.status === 200 && cA.body.token && (await act(cA.body.token, 'me', { pin: '1234' })).body.giftee, 'elegir nombre + crear PIN abre su resultado');
+    t(!!(await act(cA.body.token, 'me')).body.needPin, 'su link pide el PIN para volver a verlo');
+    t((await grp('claim', gA, '9999')).status === 409, 'nadie puede crear otro PIN sobre un nombre ya elegido');
+    t((await act(gJoin, 'joinInfo')).body.people.find(x => x.id === gA).claimed, 'el nombre elegido aparece como "con PIN" para los demás');
+    t(!!(await grp('unlock', gA, '0000')).body.wrong, 'PIN incorrecto no entra');
+    t((await grp('unlock', gA, '1234')).body.token === cA.body.token, 'con su PIN vuelve a entrar desde otro celular');
+    t((await grp('claim', gA, '12')).status === 400 && (await grp('claim', 'zz', '1234')).status === 404, 'valida PIN de 4 números y nombre existente');
+    t((await call({ op: 'group', token: gJoin.split('.')[0] + '.malcodigo00', action: 'claim', pid: gB, pin: '1234' })).status === 404, 'un link de grupo falso no sirve');
+    t((await call({ op: 'group', token: da.joinToken.replace(/^[^.]+/, c.body.adminToken.split('.')[0]), action: 'claim', pid: gB, pin: '1234' })).status === 404, 'el link de grupo no sirve con otro sorteo');
+    for (let i = 0; i < 5; i++) await grp('unlock', gB === gA ? gC : gA, '000' + i);
+    t((await grp('unlock', gA, '1234')).status === 429, 'tras 5 PIN incorrectos se bloquea un rato');
+    t((await grp('report', gB)).body.ok, 'el dueño de un nombre puede avisar que no creó ese PIN');
+    ga = (await act(gAdmin, 'admin')).body;
+    t(ga.participants.find(x => x.id === gB).reported && ga.participants.find(x => x.id === gA).hasPin, 'el organizador ve el aviso y quién ya tiene PIN');
+    const cC = await grp('claim', gC, '5555');
+    const before = (await act(cC.body.token, 'me', { pin: '5555' })).body.giftee.name;
+    await act(cC.body.token, 'markSeen', { pin: '5555' });
+    const rr = await act(gAdmin, 'reassign', { id: gC });
+    const after = (await act(cC.body.token, 'me', { pin: '5555' })).body;
+    t(rr.status === 200 && after.giftee.name !== before && !after.me.seen, 'cambiarle el resultado: le toca otra persona y debe volver a abrir');
+    const gdoc = JSON.parse(fs.readFileSync(path.join(DATA, 'events', gAdmin.split('.')[0] + '.json'), 'utf8')).doc;
+    const gas = gdoc.assign, gids = gdoc.participants.map(p => p.id);
+    t(gids.every(id => gas[id] && gas[id] !== id) && new Set(gids.map(id => gas[id])).size === 5, 'tras el cambio todos siguen recibiendo uno y nadie se saca a sí mismo');
+    await act(gAdmin, 'resetPin', { id: gC });
+    const cC2 = await grp('claim', gC, '7777');
+    t(cC2.status === 200 && (await act(cC2.body.token, 'me', { pin: '7777' })).body.giftee, 'borrar PIN deja que el verdadero dueño cree el suyo');
+    t((await act(ga.participants.find(x => x.id === gB).token, 'markSeen')).status === 200 && (await grp('claim', gB, '4321')).status === 409, 'si ya abrió con su link personal, nadie puede reclamar su nombre');
+    t((await act(gJoin, 'joinInfo')).body.people.find(x => x.id === gB).linked, 'ese nombre aparece como abierto con link personal');
+    t((await call({ op: 'group', token: (await act(admin, 'admin')).body.joinToken, action: 'claim', pid: 'x', pin: '1234' })).status >= 400, 'el link de grupo no aplica a sorteos con listas de deseos');
+
     // Algoritmo, muchas veces
     const Core = require(ROOT + '/supabase/functions/_shared/core.js');
     let bad = 0;
