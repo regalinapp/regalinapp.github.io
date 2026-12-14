@@ -213,20 +213,31 @@
         <p>Sorteo justo, listas de deseos con fotos y preguntas anónimas. Nadie sabe quién le tocó a quién, ni siquiera quien organiza.</p></div>
         <div class="hero-pic">${giftSVG('')}</div></div></section>
       <div class="wrap lift">
-        <form class="card" data-form="create">
+        <form class="card" data-form="create" data-mode="full">
           <h2>Crea tu sorteo</h2>
+          <div class="seg" role="radiogroup" aria-label="Tipo de sorteo">
+            <label><input type="radio" name="mode" value="full" checked><span><b>Con listas de deseos</b><small>Cada uno se anota con un link, sube fotos y pregunta anónimo</small></span></label>
+            <label><input type="radio" name="mode" value="direct"><span><b>Sorteo directo</b><small>Pegas la lista de nombres y cada uno recibe su link personal</small></span></label>
+          </div>
           <label for="c-name">Nombre del sorteo</label>
           <input id="c-name" name="name" maxlength="60" required placeholder="Amigo secreto de la oficina">
           <div class="row2">
             <div><label for="c-date">Fecha del intercambio</label><input id="c-date" name="date" type="date" min="${localDate(0)}"></div>
             <div><label for="c-budget">Presupuesto (S/)</label><input id="c-budget" name="budget" type="number" min="0" step="5" inputmode="numeric" placeholder="50"></div>
           </div>
-          <label for="c-org">Tu nombre</label>
-          <input id="c-org" name="organizer" maxlength="40" required placeholder="Como te conocen en el grupo">
-          <label class="check"><input type="checkbox" name="plays" checked> Yo también participo</label>
+          <div class="only-full">
+            <label for="c-org">Tu nombre</label>
+            <input id="c-org" name="organizer" maxlength="40" required placeholder="Como te conocen en el grupo">
+            <label class="check"><input type="checkbox" name="plays" checked> Yo también participo</label>
+          </div>
+          <div class="only-direct">
+            <label for="c-names">Participantes <span class="opt">un nombre por línea</span></label>
+            <textarea id="c-names" name="names" rows="8" placeholder="Ana Torres&#10;Luis Pérez&#10;Carla Ruiz&#10;Diego Soto"></textarea>
+            <p class="hint" id="c-count" style="margin:6px 0 0">Pega la lista tal cual: los números y viñetas se quitan solos. Si tú también participas, inclúyete.</p>
+          </div>
           <label for="c-msg">Mensaje para el grupo <span class="opt">opcional</span></label>
           <textarea id="c-msg" name="message" maxlength="280" rows="2" placeholder="Intercambio en la cena de fin de año"></textarea>
-          <button class="btn big">Crear sorteo</button>
+          <button class="btn big"><span class="only-full">Crear sorteo</span><span class="only-direct">Crear y sortear</span></button>
         </form>
         ${DEMO ? '<button class="btn ghost wide" data-act="seed">Probar con un grupo de ejemplo</button>' : ''}
         ${list.length ? `<section class="card"><h2>Tus sorteos <span class="count">${list.length}</span></h2><ul class="list">${list.map(m => `<li><button class="linkrow" data-act="open" data-kind="${m.kind}" data-token="${esc(m.token)}"><span>${esc(m.name)}</span><span class="chip">${m.kind === 'admin' ? 'Organizas' : 'Participas'}</span></button></li>`).join('')}</ul>
@@ -247,7 +258,7 @@
     const url = linkFor('me', p.token);
     const wa = 'https://wa.me/' + waPhone(p.phone) + '?text=' + encodeURIComponent(`Hola ${p.name}, este es tu link personal para el amigo secreto "${d.name}". Ahí armas tu lista de deseos y ves a quién le regalas: ${url}`);
     return `<li class="person"><div><b>${esc(p.name)}</b>${p.organizer ? ' <span class="chip">Organiza</span>' : ''}
-        <div class="chips">${chip(p.wishes > 0, p.wishes ? p.wishes + (p.wishes > 1 ? ' deseos' : ' deseo') : 'Sin lista')}${d.drawn ? chip(p.seen, p.seen ? 'Vio a su amigo' : 'No abre su regalo') + chip(p.bought, p.bought ? 'Ya compró' : 'Sin comprar') : ''}${p.hasPin ? chip(true, 'Con PIN') : ''}</div></div>
+        <div class="chips">${d.mode === 'direct' ? '' : chip(p.wishes > 0, p.wishes ? p.wishes + (p.wishes > 1 ? ' deseos' : ' deseo') : 'Sin lista')}${d.drawn ? chip(p.seen, p.seen ? 'Vio a su amigo' : 'No abre su regalo') + chip(p.bought, p.bought ? 'Ya compró' : 'Sin comprar') : ''}${p.hasPin ? chip(true, 'Con PIN') : ''}</div></div>
       <div class="pacts">
         ${DEMO ? `<button class="mini" data-act="open" data-kind="me" data-token="${esc(p.token)}">Ver su pantalla</button>` : ''}
         <button class="mini" data-act="copy" data-text="${esc(url)}">Copiar link</button>
@@ -274,6 +285,8 @@
     const myItems = eventLinks(d, S.token);
     const goMine = myTok ? `<button class="btn ghost wide" data-act="open" data-kind="me" data-token="${esc(myTok)}">Ir a mi lista y mi amigo secreto</button>` : '';
     const people = n ? `<ul class="people">${ps.map(p => personRow(d, p)).join('')}</ul>` : '<p class="empty">Aún no hay nadie. Comparte el link o agrégalos aquí.</p>';
+    const isDirect = d.mode === 'direct';
+    if (isDirect && d.drawn) return vDirectAdmin(d, save(myItems), saveEnd(myItems));
 
     if (d.drawn) {
       const c = k => ps.filter(p => (k === 'w' ? p.wishes > 0 : p[k])).length;
@@ -288,14 +301,18 @@
     }
 
     const opts = sel => ps.map((p, i) => `<option value="${esc(p.id)}"${i === sel ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
-    return `<div class="wrap">${vTag(d, 'Organizas')}${save(myItems)}${goMine}
-      <section class="card"><h2>Invita al grupo</h2>
+    const addForm = isDirect
+      ? `<form data-form="addMany" style="margin-bottom:12px"><label for="a-names" style="margin-top:0">Agregar nombres <span class="opt">uno por línea</span></label><textarea id="a-names" name="names" rows="3" required></textarea><div class="btns"><button class="btn">Agregar</button></div></form>`
+      : `<form class="addrow" data-form="addP"><input id="a-name" name="name" maxlength="40" placeholder="Nombre" required aria-label="Nombre"><input name="phone" inputmode="tel" placeholder="Celular (opcional)" aria-label="Celular"><button class="btn">Agregar</button></form>`;
+    return `<div class="wrap">${vTag(d, isDirect ? 'Organizas un sorteo directo' : 'Organizas')}${save(myItems)}${isDirect ? '' : goMine}
+      ${isDirect ? '<section class="card"><h2>Corrige la lista</h2><p class="hint">Agrega o quita personas y luego vuelve a sortear. Los links que ya enviaste siguen sirviendo.</p></section>' : ''}
+      <section class="card"${isDirect ? ' hidden' : ''}><h2>Invita al grupo</h2>
         <p class="hint">Comparte este link en el grupo de WhatsApp. Cada uno se anota con su nombre y arma su lista.</p>
         <div class="copybox"><code>${esc(joinUrl)}</code></div>
         <div class="btns"><button class="btn" data-act="copy" data-text="${esc(joinUrl)}">Copiar link</button><a class="btn green" href="${esc(waJoin)}" target="_blank" rel="noopener noreferrer">Enviar por WhatsApp</a>${DEMO ? `<button class="btn ghost" data-act="open" data-kind="join" data-token="${esc(d.joinToken)}">Ver cómo se ve</button>` : ''}</div>
       </section>
       <section class="card"><h2>Participantes <span class="count">${n}</span></h2>
-        <form class="addrow" data-form="addP"><input id="a-name" name="name" maxlength="40" placeholder="Nombre" required aria-label="Nombre"><input name="phone" inputmode="tel" placeholder="Celular (opcional)" aria-label="Celular"><button class="btn">Agregar</button></form>
+        ${addForm}
         ${people}
       </section>
       <section class="card"><h2>Reglas</h2>
@@ -307,6 +324,45 @@
         <p class="hint">${n < 3 ? `Faltan ${3 - n} ${3 - n > 1 ? 'personas' : 'persona'} para poder sortear.` : 'Cuando estén todos, sortea. Cada uno verá a quién le regala en su propio link.'}</p>
         <button class="btn big" data-act="draw"${n < 3 ? ' disabled' : ''}>Sortear ahora</button>
       </section>${saveEnd(myItems)}</div>`;
+  }
+
+  // ---------- Sorteo directo: panel para enviar los links ----------
+  const sentKey = id => 'regalin-sent-' + id;
+  function markSent(pid) {
+    if (!S.data || !S.data.id) return;
+    const l = store.get(sentKey(S.data.id), []);
+    if (l.indexOf(pid) < 0) { l.push(pid); store.set(sentKey(S.data.id), l); }
+  }
+  function directMsg(d, p) {
+    return `Hola ${p.name} 🎁 Este es tu link personal del amigo secreto "${d.name}"${d.budget ? ' (regalo de hasta S/ ' + d.budget + ')' : ''}. Ábrelo para ver a quién le regalas. Es solo para ti, no lo compartas: ${linkFor('me', p.token)}`;
+  }
+  function vDirectAdmin(d, saveTop, saveEnd) {
+    const ps = d.participants, n = ps.length;
+    const sent = new Set(store.get(sentKey(d.id), []));
+    const sentN = ps.filter(p => sent.has(p.id)).length;
+    const seenN = ps.filter(p => p.seen).length, boughtN = ps.filter(p => p.bought).length;
+    const rows = ps.map(p => {
+      const msg = directMsg(d, p);
+      const wa = 'https://wa.me/?text=' + encodeURIComponent(msg);
+      const isSent = sent.has(p.id);
+      return `<li class="person"><div><b>${esc(p.name)}</b>
+          <div class="chips">${chip(isSent, isSent ? 'Enviado' : 'Sin enviar')}${chip(p.seen, p.seen ? 'Ya lo vio' : 'Aún no lo abre')}${p.bought ? chip(true, 'Ya compró') : ''}</div></div>
+        <div class="pacts">
+          ${DEMO ? `<button class="mini" data-act="open" data-kind="me" data-token="${esc(p.token)}">Ver su pantalla</button>` : ''}
+          <a class="mini wa" href="${esc(wa)}" target="_blank" rel="noopener noreferrer" data-act="sent" data-id="${esc(p.id)}">WhatsApp</a>
+          <button class="mini" data-act="copyOne" data-id="${esc(p.id)}" data-text="${esc(msg)}">Copiar mensaje</button>
+        </div></li>`;
+    }).join('');
+    return `<div class="wrap">${vTag(d, 'Organizas un sorteo directo')}${saveTop}
+      <section class="card"><h2>Envía a cada uno su link <span class="count">${n}</span></h2>
+        <p class="hint">El sorteo ya está hecho. Toca <b>WhatsApp</b> en cada nombre y elige a esa persona. Cada link es personal y solo muestra a quién le regala esa persona; tú no ves las parejas.</p>
+        ${meter('Links enviados', sentN, n)}${meter('Ya vieron a quién le regalan', seenN, n)}${boughtN ? meter('Ya compraron', boughtN, n) : ''}
+        <ul class="people">${rows}</ul>
+        <p class="hint" style="margin:10px 0 0">"Enviado" se marca solo en este celular cuando tocas WhatsApp o copias el mensaje.</p>
+      </section>
+      <section class="card"><h2>¿Falta alguien o hay un error?</h2>
+        <p class="hint">Para agregar o quitar personas hay que volver a sortear. Los links ya enviados siguen sirviendo, pero a cada uno le puede tocar otra persona, así que avisa al grupo.</p>
+        <button class="btn ghost danger" data-act="reset">Corregir la lista y volver a sortear</button></section>${saveEnd}</div>`;
   }
 
   function vJoin(d) {
@@ -347,7 +403,25 @@
 
   const msgItem = m => `<li class="msg"><p class="q">${esc(m.q)}</p>${m.a ? `<p class="a">${esc(m.a)}</p>` : '<p class="wait">Esperando respuesta</p>'}</li>`;
 
+  function vDirectMe(d) {
+    const me = d.me, g = d.giftee;
+    let body;
+    if (!d.drawn || !g) {
+      body = `<section class="card center"><div class="pic-s">${giftSVG('')}</div><h2 style="justify-content:center">El sorteo se está corrigiendo</h2><p class="hint">Quien organiza está ajustando la lista. Vuelve a abrir este link en un rato.</p></section>`;
+    } else if (!me.seen) {
+      body = `<section class="card center"><button class="giftbtn" data-act="reveal" aria-label="Abrir el regalo y ver a quién le regalas">${giftSVG('')}</button>
+        <h2 style="justify-content:center">Toca el regalo</h2><p class="hint">Descubre a quién le regalas. Fíjate que nadie esté mirando tu pantalla.</p></section>`;
+    } else {
+      body = `<section class="card giftee${S.justSeen ? ' pop' : ''}"><p class="k">Le regalas a</p><p class="who">${esc(g.name)}</p>
+        ${d.budget ? `<p class="hint">Presupuesto: hasta ${money(d.budget)}</p>` : ''}
+        <label class="check"><input type="checkbox" data-act="bought"${me.bought ? ' checked' : ''}> Ya compré su regalo</label>
+        ${me.seenAt ? `<p class="hint" style="font-size:14px;margin:0">Este link se abrió por primera vez el ${esc(fmtTime(me.seenAt))}; si no fuiste tú, avísale a quien organiza.</p>` : ''}</section>`;
+    }
+    return `<div class="wrap">${vTag(d, 'Hola, ' + me.name)}${body}${saveBox([{ kind: 'me', token: S.token, name: d.name }], 'Guarda tu link', 'Es tu acceso a este sorteo, por si quieres volver a verlo. ' + WA_HINT)}</div>`;
+  }
+
   function vMe(d) {
+    if (d.mode === 'direct') return vDirectMe(d);
     const me = d.me;
     const pending = d.inbox.filter(m => !m.a).length;
     const tab = (k, t, badge) => `<button role="tab" aria-selected="${S.tab === k}" data-act="tab" data-tab="${k}">${t}${badge ? `<span class="dot">${badge}</span>` : ''}</button>`;
@@ -548,6 +622,8 @@
       case 'seed': seedDemo(); break;
       case 'copy': copy(b.dataset.text); if (b.closest('.savebox.strong')) { S.fresh = false; setTimeout(render, 900); } break;
       case 'saved': if (S.fresh) { S.fresh = false; setTimeout(render, 900); } break;
+      case 'sent': markSent(b.dataset.id); setTimeout(render, 900); break;
+      case 'copyOne': copy(b.dataset.text); markSent(b.dataset.id); render(); break;
       case 'tab': S.tab = b.dataset.tab; S.edit = null; S.photo = ''; render(); break;
       case 'skipPin': S.skipPin = true; render(); break;
       case 'rmP':
@@ -563,7 +639,9 @@
         }
         break;
       case 'reset':
-        if (await confirmBox('Se borrarán las parejas y las preguntas. ¿Rehacer el sorteo?', 'Rehacer')) { S.data = await API.do(S.token, 'resetDraw'); toast('Sorteo reiniciado'); render(); }
+        if (await confirmBox(S.data.mode === 'direct'
+          ? 'Vas a poder agregar o quitar personas. Después tienes que tocar "Sortear ahora" otra vez, y a cada uno le puede tocar otra persona.'
+          : 'Se borrarán las parejas y las preguntas. ¿Rehacer el sorteo?', S.data.mode === 'direct' ? 'Corregir la lista' : 'Rehacer')) { S.data = await API.do(S.token, 'resetDraw'); toast('Sorteo reiniciado'); render(); }
         break;
       case 'reveal': {
         if (S.opening) return;
@@ -597,14 +675,18 @@
     const kind = f.dataset.form;
     switch (kind) {
       case 'create': {
-        const r = await API.create({ name: v.name, date: v.date, budget: v.budget, message: v.message, organizer: v.organizer, plays: !!v.plays });
+        const direct = v.mode === 'direct';
+        const r = await API.create(direct
+          ? { name: v.name, date: v.date, budget: v.budget, message: v.message, mode: 'direct', names: v.names }
+          : { name: v.name, date: v.date, budget: v.budget, message: v.message, organizer: v.organizer, plays: !!v.plays });
         if (r.myToken) remember(r.myToken, 'me', v.name);
         remember(r.adminToken, 'admin', v.name);
-        toast('Sorteo creado. Guarda tu link y luego invita al grupo.');
+        toast(direct ? '¡Sorteo hecho! Guarda tu link y luego envía a cada uno el suyo.' : 'Sorteo creado. Guarda tu link y luego invita al grupo.');
         go('admin', r.adminToken, true);
         break;
       }
       case 'addP': S.data = await API.do(S.token, 'addParticipant', { name: v.name, phone: v.phone }); S.focus = 'a-name'; render(); break;
+      case 'addMany': S.data = await API.do(S.token, 'addParticipants', { names: v.names }); S.focus = 'a-names'; render(); break;
       case 'addX': S.data = await API.do(S.token, 'addExclusion', { a: v.a, b: v.b }); render(); break;
       case 'join': {
         const r = await API.do(S.token, 'join', { name: v.name, phone: v.phone });
@@ -648,8 +730,21 @@
     const btn = f.querySelector('button:not([type=button])'); if (btn) btn.disabled = true;
     try { await onSubmit(f); } catch (err) { toast(err.message, true); } finally { S.busy = false; if (btn && btn.isConnected) btn.disabled = false; }
   });
+  function syncMode(f) {
+    const direct = f.dataset.mode === 'direct';
+    const org = f.querySelector('#c-org'), names = f.querySelector('#c-names');
+    if (org) org.required = !direct;
+    if (names) names.required = direct;
+  }
+  app.addEventListener('input', e => {
+    if (e.target.id !== 'c-names') return;
+    const n = Core.parseNames ? Core.parseNames(e.target.value).length : 0;
+    const c = document.getElementById('c-count');
+    if (c) c.textContent = n + (n === 1 ? ' nombre' : ' nombres') + (n < 3 ? ' (mínimo 3)' : '') + '. Los números y viñetas se quitan solos.';
+  });
   app.addEventListener('change', async e => {
     const t = e.target;
+    if (t.name === 'mode' && t.form && t.form.dataset.form === 'create') { t.form.dataset.mode = t.value; syncMode(t.form); return; }
     if (t.dataset.act === 'file' && t.files && t.files[0]) {
       try { S.photo = await compress(t.files[0], DEMO ? 640 : 1000, DEMO ? 0.72 : 0.8); setDrop(); } catch (err) { toast(err.message, true); }
       t.value = '';

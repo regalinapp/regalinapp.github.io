@@ -112,6 +112,27 @@ const upload = (token, data, pin) => call({ op: 'upload', token, data, pin });
     const saved = JSON.parse(fs.readFileSync(path.join(DATA, 'events', a2.id + '.json'), 'utf8')).doc.participants.find(p => p.pin);
     t(/^[0-9a-f]{64}$/.test(saved.pin), 'el PIN se guarda como huella HMAC, nunca en claro');
 
+    // Sorteo directo (lista de nombres, sin inscripción)
+    const dc = await call({ op: 'create', event: { name: 'Gym', mode: 'direct', budget: 40, names: '1. Ana\n2. Beto\n3. Caro\n- Dani\n• Eli\n\nFito' } });
+    t(dc.status === 200 && !dc.body.myToken, 'sorteo directo: se crea sin participante organizador');
+    let da = (await act(dc.body.adminToken, 'admin')).body;
+    t(da.mode === 'direct' && da.drawn && da.count === 6, 'sorteo directo: 6 nombres y sorteo hecho al instante');
+    t(da.participants.map(p => p.name).join(',') === 'Ana,Beto,Caro,Dani,Eli,Fito', 'quita números y viñetas de la lista pegada');
+    t(!JSON.stringify(da).includes('giftee') && !('assign' in da), 'el organizador del sorteo directo tampoco ve las parejas');
+    t((await act(da.joinToken, 'join', { name: 'Intruso' })).status === 400, 'sorteo directo: nadie puede inscribirse por su cuenta');
+    const views = await Promise.all(da.participants.map(p => act(p.token, 'me')));
+    t(new Set(views.map(v => v.body.giftee.name)).size === 6 && views.every((v, i) => v.body.giftee.name !== da.participants[i].name), 'cada link muestra a una persona distinta y nunca a sí mismo');
+    const seen1 = (await act(da.participants[0].token, 'markSeen')).body.me.seenAt;
+    await new Promise(r => setTimeout(r, 20));
+    const seen2 = (await act(da.participants[0].token, 'markSeen')).body.me.seenAt;
+    t(seen1 && seen1 === seen2, 'guarda la hora de la primera vez que se abrió el link');
+    await act(dc.body.adminToken, 'resetDraw');
+    await act(dc.body.adminToken, 'addParticipants', { names: 'Gaby\nHugo' });
+    da = (await act(dc.body.adminToken, 'admin')).body;
+    t(da.count === 8 && !da.drawn, 'corregir la lista: agrega varios nombres de una vez');
+    t((await act(dc.body.adminToken, 'draw')).body.drawn && !!(await act(da.participants[0].token, 'me')).body.giftee, 'vuelve a sortear y los links ya enviados siguen sirviendo');
+    t((await call({ op: 'create', event: { name: 'x', mode: 'direct', names: 'Ana\nBeto' } })).status === 400, 'el sorteo directo pide al menos 3 nombres');
+
     // Algoritmo, muchas veces
     const Core = require(ROOT + '/supabase/functions/_shared/core.js');
     let bad = 0;

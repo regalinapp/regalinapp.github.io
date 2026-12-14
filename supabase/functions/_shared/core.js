@@ -9,7 +9,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const LIMITS = { parts: 80, wishes: 6, asks: 10, text: 300 };
+  const LIMITS = { parts: 150, wishes: 6, asks: 10, text: 300 };
   const ALPH = 'abcdefghijkmnpqrstuvwxyz23456789';
   const config = { allowDataPhotos: false };
 
@@ -52,16 +52,34 @@
     return [m[1], m[2]];
   }
 
+  // Lista de nombres pegada: uno por línea (o separados por coma), sin numeración ni viñetas
+  function parseNames(v) {
+    const raw = Array.isArray(v) ? v : String(v || '').split(/\r?\n|[,;]/);
+    return raw.map(function (n) { return clean(String(n).replace(/^\s*(\d+\s*[.)\-:]|[-•*·])\s*/, ''), 40); })
+      .filter(Boolean).slice(0, LIMITS.parts);
+  }
+
   // ---------- Crear ----------
+  // mode "full": amigo secreto con inscripción, listas de deseos y mensajes.
+  // mode "direct": el organizador pega la lista de nombres, se sortea al instante y
+  //                 cada persona recibe su link personal (sin inscripción).
   function createEvent(inp) {
     inp = inp || {};
     const name = clean(inp.name, 60) || fail('Ponle un nombre al sorteo');
+    const mode = inp.mode === 'direct' ? 'direct' : 'full';
     const doc = {
-      v: 1, id: rid(8), name,
+      v: 1, id: rid(8), name, mode,
       date: date(inp.date), budget: num(inp.budget, 0, 100000), message: clean(inp.message, 280),
       createdAt: Date.now(), adminSecret: rid(20), joinCode: rid(10),
       participants: [], exclusions: [], drawnAt: null, assign: {}, messages: []
     };
+    if (mode === 'direct') {
+      const names = parseNames(inp.names);
+      if (names.length < 3) fail('Escribe al menos 3 nombres, uno por línea');
+      names.forEach(function (n) { addPerson(doc, n, ''); });
+      draw(doc);
+      return { doc, adminToken: doc.id + '.' + doc.adminSecret, myToken: null };
+    }
     let myToken = null;
     if (inp.plays) {
       const p = addPerson(doc, inp.organizer || 'Organizador', '');
@@ -111,12 +129,12 @@
 
   function resetDraw(doc) {
     doc.assign = {}; doc.drawnAt = null; doc.messages = [];
-    doc.participants.forEach(function (p) { p.seen = false; p.bought = false; });
+    doc.participants.forEach(function (p) { p.seen = false; p.seenAt = null; p.bought = false; });
   }
 
   // ---------- Vistas ----------
   function info(doc) {
-    return { id: doc.id, name: doc.name, date: doc.date, budget: doc.budget, message: doc.message,
+    return { id: doc.id, name: doc.name, mode: doc.mode || 'full', date: doc.date, budget: doc.budget, message: doc.message,
       count: doc.participants.length, drawn: !!doc.drawnAt, drawnAt: doc.drawnAt };
   }
   function byId(doc, id) { return doc.participants.find(function (p) { return p.id === id; }); }
@@ -136,7 +154,7 @@
     const gid = doc.assign[p.id];
     const g = gid ? byId(doc, gid) : null;
     return Object.assign(info(doc), {
-      me: { id: p.id, name: p.name, prefs: p.prefs, wishes: p.wishes, seen: p.seen, bought: p.bought, hasPin: !!p.pin },
+      me: { id: p.id, name: p.name, prefs: p.prefs, wishes: p.wishes, seen: p.seen, seenAt: p.seenAt || null, bought: p.bought, hasPin: !!p.pin },
       giftee: g ? { name: g.name, prefs: g.prefs, wishes: g.wishes } : null,
       asked: doc.messages.filter(function (m) { return m.from === p.id; }).map(function (m) { return { id: m.id, q: m.q, a: m.a, at: m.at }; }),
       inbox: doc.messages.filter(function (m) { return m.to === p.id; }).map(function (m) { return { id: m.id, q: m.q, a: m.a, at: m.at }; })
@@ -173,6 +191,12 @@
         doc.name = clean(d.name, 60) || doc.name; doc.date = date(d.date); doc.budget = num(d.budget, 0, 100000); doc.message = clean(d.message, 280);
         break;
       case 'addParticipant': addPerson(doc, d.name, d.phone); break;
+      case 'addParticipants': {
+        const names = parseNames(d.names);
+        if (!names.length) fail('Escribe al menos un nombre');
+        names.forEach(function (n) { addPerson(doc, n, ''); });
+        break;
+      }
       case 'removeParticipant': {
         if (doc.drawnAt) fail('Rehaz el sorteo antes de quitar a alguien');
         doc.participants = doc.participants.filter(function (p) { return p.id !== d.id; });
@@ -207,6 +231,7 @@
   function asGuest(doc, action, d) {
     if (action === 'joinInfo') return { result: info(doc), changed: false };
     if (action === 'join') {
+      if (doc.mode === 'direct') fail('Este sorteo no tiene inscripciones: pide tu link personal a quien organiza.');
       const p = addPerson(doc, d.name, d.phone);
       return { result: { token: doc.id + '.' + p.secret }, changed: true };
     }
@@ -247,7 +272,7 @@
         break;
       }
       case 'deleteWish': p.wishes = p.wishes.filter(function (x) { return x.id !== d.id; }); break;
-      case 'markSeen': if (!doc.drawnAt) fail('Aún no hay sorteo'); p.seen = true; break;
+      case 'markSeen': if (!doc.drawnAt) fail('Aún no hay sorteo'); p.seen = true; if (!p.seenAt) p.seenAt = Date.now(); break;
       case 'setBought': if (!doc.drawnAt) fail('Aún no hay sorteo'); p.bought = !!d.value; break;
       case 'ask': {
         if (!doc.drawnAt) fail('Aún no hay sorteo');
@@ -267,5 +292,5 @@
     return { result: meView(doc, p), changed: true };
   }
 
-  return { config, LIMITS, setRandom, splitToken, createEvent, handle, rid };
+  return { config, LIMITS, setRandom, splitToken, createEvent, handle, rid, parseNames };
 });

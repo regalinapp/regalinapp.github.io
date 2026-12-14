@@ -179,6 +179,16 @@ textarea{resize:vertical}
 .pinbox svg{width:52px;height:52px;stroke:var(--red);fill:none;stroke-width:1.8;margin-bottom:6px}
 .pin{text-align:center;font-size:28px;letter-spacing:.5em;font-weight:800;max-width:220px;margin:14px auto 0;display:block}
 .pinoffer{background:var(--soft);border-color:transparent}
+.seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:4px 0 2px}
+.seg label{margin:0;cursor:pointer;font-weight:400;position:relative}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg span{display:block;height:100%;border:1.5px solid var(--line);border-radius:14px;padding:10px 12px}
+.seg b{display:block;font-size:15px;line-height:1.25}
+.seg small{display:block;color:var(--muted);font-size:13px;line-height:1.3;margin-top:3px}
+.seg input:checked+span{border-color:var(--red);background:color-mix(in srgb,var(--red) 7%,var(--card))}
+.seg input:focus-visible+span{outline:3px solid var(--gold);outline-offset:1px}
+form[data-mode=full] .only-direct,form[data-mode=direct] .only-full{display:none}
+.mini.wa{background:#128c4a;color:#fff}
 .savebox.strong{border:2px solid var(--gold);background:color-mix(in srgb,var(--gold) 9%,var(--card))}
 .savebox .btns{margin-top:4px}
 .pinoffer .addrow{margin:10px 0 0}
