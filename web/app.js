@@ -363,7 +363,7 @@
       const wa = 'https://wa.me/?text=' + encodeURIComponent(msg);
       const isSent = sent.has(p.id);
       return `<li class="person"><div><b>${esc(p.name)}</b>
-          <div class="chips">${p.reported ? '<span class="chip warn">Avisó que alguien usó su nombre</span>' : ''}${p.hasPin ? chip(true, 'Con PIN') : ''}${chip(p.seen, p.seen ? 'Ya lo vio' : 'Aún no lo abre')}${isSent ? chip(true, 'Link enviado') : ''}${p.bought ? chip(true, 'Ya compró') : ''}</div></div>
+          <div class="chips">${p.reported ? '<span class="chip warn">Avisó que alguien usó su nombre</span>' : ''}${p.hasPin ? chip(true, 'Con PIN') : ''}${p.wishes ? chip(true, 'Con deseo') : ''}${chip(p.seen, p.seen ? 'Ya lo vio' : 'Aún no lo abre')}${isSent ? chip(true, 'Link enviado') : ''}${p.bought ? chip(true, 'Ya compró') : ''}</div></div>
         <div class="pacts">
           ${DEMO ? `<button class="mini" data-act="open" data-kind="me" data-token="${esc(p.token)}">Ver su pantalla</button>` : ''}
           <a class="mini" href="${esc(wa)}" target="_blank" rel="noopener noreferrer" data-act="sent" data-id="${esc(p.id)}">Link personal</a>
@@ -373,7 +373,7 @@
         </div></li>`;
     }).join('');
     const groupUrl = linkFor('join', d.joinToken);
-    const waGroup = 'https://wa.me/?text=' + encodeURIComponent(`🎁 Amigo secreto "${d.name}"${d.budget ? ' (regalo de hasta S/ ' + d.budget + ')' : ''}. Entra aquí, toca tu nombre y crea tu PIN de 4 números para ver a quién le regalas: ${groupUrl}`);
+    const waGroup = 'https://wa.me/?text=' + encodeURIComponent(`🎁 Amigo secreto "${d.name}"${d.budget ? ' (regalo de hasta S/ ' + d.budget + ')' : ''}. Entra aquí, toca tu nombre y crea tu PIN de 4 números para ver a quién le regalas y escribir lo que te gustaría recibir: ${groupUrl}`);
     const pinN = ps.filter(p => p.hasPin).length, reports = ps.filter(p => p.reported);
     return `<div class="wrap">${vTag(d, 'Organizas un sorteo directo')}${saveTop}
       ${reports.length ? `<section class="card alert"><h2>${reports.length === 1 ? '1 persona avisó' : reports.length + ' personas avisaron'} que alguien usó su nombre</h2>
@@ -385,7 +385,7 @@
       </section>
       <section class="card"><h2>Participantes <span class="count">${n}</span></h2>
         <p class="hint">El sorteo ya está hecho y tú no ves las parejas. Si alguien no puede usar el link del grupo, envíale su <b>link personal</b>.</p>
-        ${meter('Eligieron su nombre y crearon PIN', pinN, n)}${meter('Ya vieron a quién le regalan', seenN, n)}${boughtN ? meter('Ya compraron', boughtN, n) : ''}
+        ${meter('Eligieron su nombre y crearon PIN', pinN, n)}${meter('Ya vieron a quién le regalan', seenN, n)}${meter('Escribieron su deseo', ps.filter(p => p.wishes > 0).length, n)}${boughtN ? meter('Ya compraron', boughtN, n) : ''}
         <ul class="people">${rows}</ul>
       </section>
       <section class="card"><h2>¿Falta alguien o hay un error?</h2>
@@ -405,7 +405,7 @@
     if (!p) {
       return `<div class="wrap">${tag}
         <section class="card"><h2>¿Quién eres?</h2>
-          <p class="hint">Toca tu nombre. La primera vez creas un PIN de 4 números para que nadie más pueda ver a quién le regalas.</p>
+          <p class="hint">Toca tu nombre. La primera vez creas un PIN de 4 números para que nadie más pueda ver a quién le regalas. Adentro también puedes escribir lo que te gustaría recibir.</p>
           ${people.length > 8 ? '<input id="g-search" type="search" placeholder="Busca tu nombre" aria-label="Busca tu nombre" autocomplete="off" style="margin-top:6px">' : ''}
           <ul class="names">${people.map(x => `<li data-n="${esc(x.name.toLowerCase())}"><button class="namebtn" data-act="pick" data-id="${esc(x.id)}"><span>${esc(x.name)}</span>${x.claimed ? '<span class="chip">Con PIN</span>' : ''}</button></li>`).join('')}</ul>
         </section></div>`;
@@ -478,6 +478,26 @@
 
   const msgItem = m => `<li class="msg"><p class="q">${esc(m.q)}</p>${m.a ? `<p class="a">${esc(m.a)}</p>` : '<p class="wait">Esperando respuesta</p>'}</li>`;
 
+  // Sorteo directo: cada persona escribe qué le gustaría recibir (hasta 3 ideas, foto opcional)
+  function directWish(d) {
+    const me = d.me, max = 3, w = S.edit;
+    const list = me.wishes.length ? `<div class="wishes">${me.wishes.map(x => wishCard(x, true)).join('')}</div>` : '';
+    const form = me.wishes.length >= max && !(w && w.id) ? '' : `<form data-form="wish" style="margin-top:${me.wishes.length ? 14 : 0}px">
+        ${me.wishes.length && !w ? '<h3 style="margin:0 0 6px">Agregar otra idea</h3>' : ''}
+        <label for="w-title">${w ? 'Edita tu deseo' : '¿Qué te gustaría que te regalen?'}</label>
+        <input id="w-title" name="title" maxlength="80" required value="${esc(w ? w.title : '')}" placeholder="Ej: un tomatodo, audífonos, un perfume">
+        <label for="w-note">Detalle <span class="opt">opcional</span></label>
+        <input id="w-note" name="note" maxlength="140" value="${esc(w ? w.note : '')}" placeholder="Talla, color, marca o tienda">
+        <p class="hint" style="margin:10px 0 6px">Foto <span class="opt">opcional</span></p>
+        <label class="drop" for="w-file"></label>
+        <input id="w-file" type="file" accept="image/*" class="sr" data-act="file">
+        <div class="btns" style="margin-top:0"><button type="button" class="mini" data-act="noPhoto" id="w-nophoto" hidden>Quitar foto</button></div>
+        <div class="btns"><button class="btn">Guardar mi deseo</button>${w ? '<button type="button" class="btn ghost" data-act="cancelW">Cancelar</button>' : ''}</div></form>`;
+    return `<section class="card"><h2>Mi deseo${me.wishes.length ? ` <span class="count">${me.wishes.length} de ${max}</span>` : ''}</h2>
+      <p class="hint">Solo lo ve la persona que te tiene que regalar. Puedes poner hasta ${max} ideas y cambiarlas cuando quieras.</p>
+      ${list}${form}</section>`;
+  }
+
   function vDirectMe(d) {
     const me = d.me, g = d.giftee;
     let body;
@@ -490,8 +510,11 @@
       body = `<section class="card giftee${S.justSeen ? ' pop' : ''}"><p class="k">Le regalas a</p><p class="who">${esc(g.name)}</p>
         ${d.budget ? `<p class="hint">Presupuesto: hasta ${money(d.budget)}</p>` : ''}
         <label class="check"><input type="checkbox" data-act="bought"${me.bought ? ' checked' : ''}> Ya compré su regalo</label>
-        ${me.seenAt ? `<p class="hint" style="font-size:14px;margin:0">Este link se abrió por primera vez el ${esc(fmtTime(me.seenAt))}; si no fuiste tú, avísale a quien organiza.</p>` : ''}</section>`;
+        ${me.seenAt ? `<p class="hint" style="font-size:14px;margin:0">Este link se abrió por primera vez el ${esc(fmtTime(me.seenAt))}; si no fuiste tú, avísale a quien organiza.</p>` : ''}</section>
+      <section class="card"><h2>Lo que le gustaría recibir</h2>${g.wishes.length ? `<div class="wishes">${sortTop(g.wishes).map(w => wishCard(w, false)).join('')}</div>` :
+        `<p class="empty">${esc(g.name)} todavía no escribe su deseo. Vuelve a entrar más tarde para verlo${isGroupEv(S.token) ? ': link del grupo, tu nombre y tu PIN' : ''}.</p>`}</section>`;
     }
+    if (d.drawn) body += directWish(d);
     const after = isGroupEv(S.token)
       ? `<section class="card"><h2>Para volver a verlo</h2><p class="hint" style="margin:0">Abre el link del grupo, toca tu nombre y pon tu PIN. Este celular no guarda tu PIN, así que puedes usar uno prestado sin problema.</p></section>`
       : saveBox([{ kind: 'me', token: S.token, name: d.name }], 'Guarda tu link', 'Es tu acceso a este sorteo, por si quieres volver a verlo. ' + WA_HINT);
@@ -811,7 +834,7 @@
         let photo = S.photo || '';
         if (photo.indexOf('data:image/jpeg') === 0 && !DEMO) photo = await API.upload(S.token, pinFor(S.token), photo);
         S.data = await meDo('saveWish', { wish: { id: S.edit && S.edit.id, title: v.title, price: v.price, link: v.link, note: v.note, top: !!v.top, photo } });
-        S.edit = null; S.photo = ''; toast('Deseo guardado'); render();
+        S.edit = null; S.photo = ''; toast(S.data.mode === 'direct' ? 'Listo, tu amigo secreto ya puede ver tu deseo' : 'Deseo guardado'); render();
         break;
       }
       case 'prefs': S.data = await meDo('savePrefs', { prefs: v }); toast('Datos guardados'); render(); break;
