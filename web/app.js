@@ -21,13 +21,28 @@
     del(k) { try { localStorage.removeItem(k); } catch (e) { /* nada */ } }
   };
   const mine = () => store.get('regalin-mine', []);
+  // Sorteo directo por link de grupo: el PIN y el link de cada persona no se guardan en el
+  // celular (solo en memoria), por si el celular es prestado o compartido.
+  const memPins = {};
+  const evOf = t => String(t || '').split('.')[0];
+  const isGroupEv = t => !!store.get('regalin-g-' + evOf(t), 0);
+  function markGroupEv(id) {
+    if (!store.get('regalin-g-' + id, 0)) store.set('regalin-g-' + id, 1);
+    const l = mine(), keep = l.filter(m => !(m.kind === 'me' && evOf(m.token) === id));
+    if (keep.length !== l.length) store.set('regalin-mine', keep);
+    try { Object.keys(localStorage).forEach(k => { if (k.indexOf('regalin-pin-' + id + '.') === 0) localStorage.removeItem(k); }); } catch (e) { /* nada */ }
+  }
   function remember(token, kind, name) {
+    if (kind === 'me' && isGroupEv(token)) return;
     const l = mine().filter(m => m.token !== token);
     l.unshift({ token, kind, name, at: Date.now() });
     store.set('regalin-mine', l.slice(0, 20));
   }
-  const pinFor = t => store.get('regalin-pin-' + t, '');
-  const setPinFor = (t, p) => (p ? store.set('regalin-pin-' + t, p) : store.del('regalin-pin-' + t));
+  const pinFor = t => memPins[t] || (isGroupEv(t) ? '' : store.get('regalin-pin-' + t, ''));
+  function setPinFor(t, p) {
+    if (isGroupEv(t)) { if (p) memPins[t] = p; else delete memPins[t]; return; }
+    if (p) store.set('regalin-pin-' + t, p); else store.del('regalin-pin-' + t);
+  }
 
   // ---------- Backend: Supabase / servidor local, o demo en el navegador ----------
   const API = DEMO ? demoApi() : realApi();
@@ -375,18 +390,20 @@
       </section>
       <section class="card"><h2>¿Falta alguien o hay un error?</h2>
         <p class="hint">Para agregar o quitar personas hay que volver a sortear. Los links ya enviados siguen sirviendo, pero a cada uno le puede tocar otra persona, así que avisa al grupo.</p>
-        <button class="btn ghost danger" data-act="reset">Corregir la lista y volver a sortear</button></section>${saveEnd}</div>`;
+        <button class="btn ghost danger" data-act="reset">Corregir la lista y volver a sortear</button></section>
+      <section class="card"><h2>¿Hicieron una prueba?</h2>
+        <p class="hint">Reinicia para empezar de cero: se borran los PIN, quién ya vio y las parejas, y se vuelve a sortear. El link del grupo sigue siendo el mismo; los links personales cambian.</p>
+        <button class="btn ghost danger" data-act="restart">Reiniciar todo y volver a sortear</button></section>${saveEnd}</div>`;
   }
 
   function vGroup(d) {
     const people = d.people || [];
-    const here = mine().find(m => m.kind === 'me' && m.token.indexOf(d.id + '.') === 0);
+    markGroupEv(d.id);
     const tag = vTag(d, 'Amigo secreto');
     if (!d.drawn) return `<div class="wrap">${tag}<section class="card center"><div class="pic-s">${giftSVG('')}</div><h2 style="justify-content:center">El sorteo se está corrigiendo</h2><p class="hint">Quien organiza está ajustando la lista. Vuelve a abrir este link en un rato.</p></section></div>`;
     const p = S.pick ? people.find(x => x.id === S.pick) : null;
     if (!p) {
       return `<div class="wrap">${tag}
-        ${here ? `<section class="card pinoffer"><b>Ya entraste desde este celular.</b><div class="btns"><button class="btn" data-act="open" data-kind="me" data-token="${esc(here.token)}">Ver mi amigo secreto</button></div></section>` : ''}
         <section class="card"><h2>¿Quién eres?</h2>
           <p class="hint">Toca tu nombre. La primera vez creas un PIN de 4 números para que nadie más pueda ver a quién le regalas.</p>
           ${people.length > 8 ? '<input id="g-search" type="search" placeholder="Busca tu nombre" aria-label="Busca tu nombre" autocomplete="off" style="margin-top:6px">' : ''}
@@ -475,7 +492,10 @@
         <label class="check"><input type="checkbox" data-act="bought"${me.bought ? ' checked' : ''}> Ya compré su regalo</label>
         ${me.seenAt ? `<p class="hint" style="font-size:14px;margin:0">Este link se abrió por primera vez el ${esc(fmtTime(me.seenAt))}; si no fuiste tú, avísale a quien organiza.</p>` : ''}</section>`;
     }
-    return `<div class="wrap">${vTag(d, 'Hola, ' + me.name)}${body}${saveBox([{ kind: 'me', token: S.token, name: d.name }], 'Guarda tu link', 'Es tu acceso a este sorteo, por si quieres volver a verlo. ' + WA_HINT)}</div>`;
+    const after = isGroupEv(S.token)
+      ? `<section class="card"><h2>Para volver a verlo</h2><p class="hint" style="margin:0">Abre el link del grupo, toca tu nombre y pon tu PIN. Este celular no guarda tu PIN, así que puedes usar uno prestado sin problema.</p></section>`
+      : saveBox([{ kind: 'me', token: S.token, name: d.name }], 'Guarda tu link', 'Es tu acceso a este sorteo, por si quieres volver a verlo. ' + WA_HINT);
+    return `<div class="wrap">${vTag(d, 'Hola, ' + me.name)}${body}${after}</div>`;
   }
 
   function vMe(d) {
@@ -691,6 +711,12 @@
       case 'unpick': S.pick = null; S.reported = false; render(); break;
       case 'report':
         await API.group(S.token, 'report', S.pick); S.reported = true; render();
+        break;
+      case 'restart':
+        if (await confirmBox('¿Reiniciar todo? Se borran los PIN de todos, quién ya vio su resultado y las parejas, y se sortea de nuevo. Todos tendrán que volver a entrar al link del grupo y crear su PIN.', 'Reiniciar todo')) {
+          S.data = await API.do(S.token, 'restart'); store.del('regalin-sent-' + S.data.id);
+          toast('Listo, sorteo nuevo. Manda otra vez el link del grupo.'); render(); window.scrollTo(0, 0);
+        }
         break;
       case 'reassign':
         if (await confirmBox('¿Cambiarle el resultado a ' + b.dataset.name + '? Se intercambia con alguien que todavía no abrió el suyo, así lo que haya visto otra persona deja de ser cierto. ' + b.dataset.name + ' tendrá que volver a abrir su regalo.', 'Cambiar resultado')) {

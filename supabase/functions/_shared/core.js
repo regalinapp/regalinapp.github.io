@@ -242,6 +242,18 @@
         doc.messages = doc.messages.filter(function (m) { return m.from !== p.id && m.from !== q.id; });
         break;
       }
+      case 'restart': {
+        // Sorteo directo, después de una prueba: borra PINs, quién ya vio y las parejas,
+        // cambia los links personales (los de la prueba dejan de servir) y vuelve a sortear.
+        // El link del grupo y el del organizador siguen iguales.
+        if (doc.mode !== 'direct') fail('Acción no permitida', 403);
+        resetDraw(doc);
+        doc.participants.forEach(function (p) {
+          p.secret = rid(20); p.pin = null; p.fails = 0; p.lockUntil = 0; p.claimedAt = null; p.reported = null;
+        });
+        draw(doc);
+        break;
+      }
       case 'draw': if (doc.drawnAt) fail('El sorteo ya se hizo'); draw(doc); break;
       case 'resetDraw': resetDraw(doc); break;
       default: fail('Acción no permitida', 403);

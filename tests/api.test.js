@@ -174,6 +174,19 @@ const upload = (token, data, pin) => call({ op: 'upload', token, data, pin });
     t((await act(gJoin, 'joinInfo')).body.people.find(x => x.id === gB).linked, 'ese nombre aparece como abierto con link personal');
     t((await call({ op: 'group', token: (await act(admin, 'admin')).body.joinToken, action: 'claim', pid: 'x', pin: '1234' })).status >= 400, 'el link de grupo no aplica a sorteos con listas de deseos');
 
+    // Reiniciar todo después de una prueba
+    const oldTokens = (await act(gAdmin, 'admin')).body.participants.map(p => p.token);
+    const rs = await act(gAdmin, 'restart');
+    const np = rs.body.participants;
+    t(rs.status === 200 && rs.body.drawn && np.every(p => !p.hasPin && !p.seen && !p.reported), 'reiniciar: sin PIN, nadie visto, sorteo nuevo hecho');
+    t((await act(oldTokens[0], 'me')).status === 404 && np.every((p, i) => p.token !== oldTokens[i]), 'reiniciar: los links de la prueba dejan de servir');
+    t(rs.body.joinToken === gJoin && (await act(gJoin, 'joinInfo')).body.people.every(x => !x.claimed), 'reiniciar: el link del grupo sigue igual y todos los nombres quedan libres');
+    const nc = await grp('claim', gA, '2222');
+    t(nc.status === 200 && (await act(nc.body.token, 'me', { pin: '2222' })).body.giftee, 'tras reiniciar cada uno vuelve a crear su PIN');
+    const rdoc = JSON.parse(fs.readFileSync(path.join(DATA, 'events', gAdmin.split('.')[0] + '.json'), 'utf8')).doc;
+    t(rdoc.participants.every(p => rdoc.assign[p.id] && rdoc.assign[p.id] !== p.id) && new Set(Object.values(rdoc.assign)).size === 5, 'reiniciar: el sorteo nuevo es válido');
+    t((await act(admin, 'restart')).status === 403, 'reiniciar todo solo existe en el sorteo directo');
+
     // Algoritmo, muchas veces
     const Core = require(ROOT + '/supabase/functions/_shared/core.js');
     let bad = 0;
