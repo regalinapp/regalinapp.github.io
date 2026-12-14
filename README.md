@@ -19,7 +19,7 @@ Plataforma de amigo secreto con **web en GitHub Pages** y **backend en Supabase*
 - **PIN personal de 4 números:** ni quien organiza puede espiar. Tras 5 intentos fallidos se bloquea 15 minutos.
 - **Lista de deseos con fotos:** hasta 6 deseos con foto, precio, link de la tienda y "lo que más quiero". También tallas, colores, gustos y lo que mejor no regalar.
 - **Revelación animada, preguntas anónimas y panel de avance** para el organizador, sin que vea las parejas.
-- **Sorteo directo:** pegas la lista de nombres, se sortea al instante y envías a cada uno su link personal por WhatsApp. Sin inscripción ni listas; el panel muestra quién ya lo vio.
+- **Sorteo directo:** pegas la lista de nombres y se sortea al instante. Mandas **un solo link al grupo**: cada uno toca su nombre, crea un PIN de 4 números y ve a quién le regala. Si alguien toca un nombre ajeno, el dueño lo encuentra con PIN y avisa con "Yo no creé este PIN"; el organizador ve la alerta y puede borrar el PIN y cambiarle el resultado. También puede mandar links personales por WhatsApp.
 - **Varios sorteos a la vez** (PonteFit, familia, oficina…) y **"Enviarme mis links"** por WhatsApp, correo o copiar, para no perder el acceso al cambiar de celular.
 
 ---

@@ -8,11 +8,11 @@ const app = read('web', 'app.js');
 if (/<\/script/i.test(core + api + app)) throw new Error('Hay un </script> dentro del JS');
 const html = read('web', 'index.html')
   .replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\n?/, '')
-  .replace('<script src="config.js"></script>', () => '<script>window.REGALIN_DEMO=true;</script>')
-  .replace('<script src="core.js"></script>', () => '<script>\n' + core + '</script>')
-  .replace('<script src="api.js"></script>', () => '<script>\n' + api + '</script>')
-  .replace('<script src="app.js"></script>', () => '<script>\n' + app + '</script>');
-if (/src="(config|core|api|app)\.js"/.test(html)) throw new Error('Quedó un script sin incrustar');
+  .replace(/<script src="config\.js(\?v=\d+)?"><\/script>/, () => '<script>window.REGALIN_DEMO=true;</script>')
+  .replace(/<script src="core\.js(\?v=\d+)?"><\/script>/, () => '<script>\n' + core + '</script>')
+  .replace(/<script src="api\.js(\?v=\d+)?"><\/script>/, () => '<script>\n' + api + '</script>')
+  .replace(/<script src="app\.js(\?v=\d+)?"><\/script>/, () => '<script>\n' + app + '</script>');
+if (/src="(config|core|api|app)\.js/.test(html)) throw new Error('Quedó un script sin incrustar');
 fs.mkdirSync(path.join(__dirname, 'dist'), { recursive: true });
 fs.writeFileSync(path.join(__dirname, 'dist', 'demo.html'), html);
 console.log('dist/demo.html listo (' + Math.round(html.length / 1024) + ' KB)');
